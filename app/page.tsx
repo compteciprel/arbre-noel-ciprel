@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
   Bus, Users, CheckCircle2, Clock, Search, Phone, ArrowLeft,
-  Download, Printer, UserPlus, AlertTriangle, RefreshCw, ShieldCheck, UserCheck
+  Download, Printer, UserPlus, AlertTriangle, RefreshCw, ShieldCheck, UserCheck, Trash2
 } from 'lucide-react';
 
 interface Enfant {
@@ -24,8 +24,9 @@ interface Enfant {
 }
 
 interface Accompagnateur {
+  id: string;
   matricule: string;
-  type_acc: 'Père' | 'Mère' | 'Autre';
+  type_acc: 'Père' | 'Mère' | 'Nounou' | 'Autre';
   nom_acc: string;
   aller_present: boolean;
   aller_heure: string | null;
@@ -49,7 +50,7 @@ const getTimeNow = () => {
 
 export default function ArbreNoelPage() {
   const [enfants, setEnfants] = useState<Enfant[]>([]);
-  const [accompagnateurs, setAccompagnateurs] = useState<Record<string, Accompagnateur>>({});
+  const [accompagnateurs, setAccompagnateurs] = useState<Accompagnateur[]>([]);
   const [selectedCar, setSelectedCar] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'car' | 'admin'>('car');
   const [search, setSearch] = useState('');
@@ -57,16 +58,19 @@ export default function ArbreNoelPage() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
-  // Modal Accompagnateur
-  const [accModal, setAccModal] = useState<{ matricule: string; parentNom: string } | null>(null);
-  const [accType, setAccType] = useState<'Père' | 'Mère' | 'Autre'>('Mère');
+  // Modal Accompagnateur (Ajout / Édition)
+  const [accModal, setAccModal] = useState<{
+    matricule: string;
+    parentNom: string;
+    editAcc?: Accompagnateur;
+  } | null>(null);
+  const [accType, setAccType] = useState<'Père' | 'Mère' | 'Nounou' | 'Autre'>('Mère');
   const [accNom, setAccNom] = useState('');
 
-  // Modal Ajout / Réaffectation
+  // Modal Ajout / Réaffectation Enfant
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [newEnfant, setNewEnfant] = useState({ matricule: '', nom: '', genre: 'F', parent: '', contacts: '', quartier: '' });
 
-  // Chargement initial + Realtime Supabase
   const fetchData = async () => {
     setSyncing(true);
     const [{ data: enfData }, { data: accData }] = await Promise.all([
@@ -75,13 +79,7 @@ export default function ArbreNoelPage() {
     ]);
 
     if (enfData) setEnfants(enfData);
-    if (accData) {
-      const map: Record<string, Accompagnateur> = {};
-      accData.forEach((a: Accompagnateur) => {
-        map[a.matricule] = a;
-      });
-      setAccompagnateurs(map);
-    }
+    if (accData) setAccompagnateurs(accData);
     setLoading(false);
     setSyncing(false);
   };
@@ -104,6 +102,16 @@ export default function ArbreNoelPage() {
     };
   }, []);
 
+  // Regrouper les accompagnateurs par matricule
+  const accByMatricule = useMemo(() => {
+    const map: Record<string, Accompagnateur[]> = {};
+    accompagnateurs.forEach((a) => {
+      if (!map[a.matricule]) map[a.matricule] = [];
+      map[a.matricule].push(a);
+    });
+    return map;
+  }, [accompagnateurs]);
+
   // Pointage Enfant
   const toggleEnfant = async (enf: Enfant, phase: 'aller' | 'retour') => {
     const isAller = phase === 'aller';
@@ -118,7 +126,7 @@ export default function ArbreNoelPage() {
     await supabase.from('noel_enfants').update(patch).eq('id', enf.id);
   };
 
-  // Pointage toute une famille
+  // Pointage toute une famille (Enfants + Tous les accompagnateurs déclarés)
   const markFamilyAll = async (famMatricule: string, kids: Enfant[], phase: 'aller' | 'retour') => {
     const time = getTimeNow();
     const isAller = phase === 'aller';
@@ -130,38 +138,75 @@ export default function ArbreNoelPage() {
     setEnfants((prev) => prev.map((e) => (ids.includes(e.id) ? { ...e, ...patch } : e)));
     await supabase.from('noel_enfants').update(patch).in('id', ids);
 
-    if (accompagnateurs[famMatricule]) {
-      setAccompagnateurs((prev) => ({
-        ...prev,
-        [famMatricule]: { ...prev[famMatricule], ...patch }
-      }));
-      await supabase.from('noel_accompagnateurs').update(patch).eq('matricule', famMatricule);
+    const famAccs = accByMatricule[famMatricule] || [];
+    if (famAccs.length > 0) {
+      const accIds = famAccs.map((a) => a.id);
+      setAccompagnateurs((prev) => prev.map((a) => (accIds.includes(a.id) ? { ...a, ...patch } : a)));
+      await supabase.from('noel_accompagnateurs').update(patch).in('id', accIds);
     }
   };
 
-  // Sauvegarder Accompagnateur
+  // Ouvrir le modal d'ajout d'accompagnateur avec suggestion intelligente
+  const openAddAccModal = (matricule: string, parentNom: string) => {
+    const existing = accByMatricule[matricule] || [];
+    const hasPere = existing.some((a) => a.type_acc === 'Père');
+    const hasMere = existing.some((a) => a.type_acc === 'Mère');
+
+    let defaultType: 'Père' | 'Mère' | 'Nounou' | 'Autre' = 'Mère';
+    let defaultNom = parentNom;
+
+    if (hasMere && !hasPere) {
+      defaultType = 'Père';
+      defaultNom = parentNom;
+    } else if (hasMere && hasPere) {
+      defaultType = 'Nounou';
+      defaultNom = '';
+    }
+
+    setAccType(defaultType);
+    setAccNom(defaultNom);
+    setAccModal({ matricule, parentNom });
+  };
+
+  // Sauvegarder (Créer ou Modifier) un Accompagnateur
   const saveAccompagnateur = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accModal) return;
+
+    const isEdit = Boolean(accModal.editAcc);
+    const id = isEdit
+      ? accModal.editAcc!.id
+      : `ACC-${accModal.matricule}-${Date.now()}`;
+
     const payload: Accompagnateur = {
+      id,
       matricule: accModal.matricule,
       type_acc: accType,
-      nom_acc: accNom.trim() || accModal.parentNom,
-      aller_present: accompagnateurs[accModal.matricule]?.aller_present ?? true,
-      aller_heure: accompagnateurs[accModal.matricule]?.aller_heure ?? getTimeNow(),
-      retour_present: accompagnateurs[accModal.matricule]?.retour_present ?? false,
-      retour_heure: accompagnateurs[accModal.matricule]?.retour_heure ?? null
+      nom_acc: accNom.trim() || `${accType} (${accModal.parentNom})`,
+      aller_present: isEdit ? accModal.editAcc!.aller_present : true,
+      aller_heure: isEdit ? accModal.editAcc!.aller_heure : getTimeNow(),
+      retour_present: isEdit ? accModal.editAcc!.retour_present : false,
+      retour_heure: isEdit ? accModal.editAcc!.retour_heure : null
     };
 
-    setAccompagnateurs((prev) => ({ ...prev, [accModal.matricule]: payload }));
+    if (isEdit) {
+      setAccompagnateurs((prev) => prev.map((a) => (a.id === id ? payload : a)));
+    } else {
+      setAccompagnateurs((prev) => [...prev, payload]);
+    }
+
     setAccModal(null);
     await supabase.from('noel_accompagnateurs').upsert(payload);
   };
 
+  // Supprimer un Accompagnateur
+  const deleteAcc = async (accId: string) => {
+    setAccompagnateurs((prev) => prev.filter((a) => a.id !== accId));
+    await supabase.from('noel_accompagnateurs').delete().eq('id', accId);
+  };
+
   // Pointage Accompagnateur
-  const toggleAcc = async (matricule: string, phase: 'aller' | 'retour') => {
-    const acc = accompagnateurs[matricule];
-    if (!acc) return;
+  const toggleAcc = async (acc: Accompagnateur, phase: 'aller' | 'retour') => {
     const isAller = phase === 'aller';
     const nextVal = isAller ? !acc.aller_present : !acc.retour_present;
     const nextTime = nextVal ? getTimeNow() : null;
@@ -169,8 +214,8 @@ export default function ArbreNoelPage() {
       ? { aller_present: nextVal, aller_heure: nextTime }
       : { retour_present: nextVal, retour_heure: nextTime };
 
-    setAccompagnateurs((prev) => ({ ...prev, [matricule]: { ...acc, ...patch } }));
-    await supabase.from('noel_accompagnateurs').update(patch).eq('matricule', matricule);
+    setAccompagnateurs((prev) => prev.map((a) => (a.id === acc.id ? { ...a, ...patch } : a)));
+    await supabase.from('noel_accompagnateurs').update(patch).eq('id', acc.id);
   };
 
   // Réaffecter un enfant à ce car
@@ -210,18 +255,19 @@ export default function ArbreNoelPage() {
     const headers = [
       'Car', 'Matricule', 'Parent Agent', 'Contacts', 'Quartier',
       'Enfant', 'Genre', 'Aller Présent', 'Heure Aller', 'Retour Présent', 'Heure Retour',
-      'Accompagnateur Type', 'Accompagnateur Nom', 'Acc Aller', 'Acc Retour'
+      'Nb Accompagnateurs', 'Détail Accompagnateurs (Aller / Retour)'
     ];
     const rows = enfants.map((e) => {
-      const acc = accompagnateurs[e.matricule];
+      const famAccs = accByMatricule[e.matricule] || [];
+      const accSummary = famAccs
+        .map((a) => `${a.type_acc}: ${a.nom_acc} [Aller: ${a.aller_present ? a.aller_heure : 'NON'} | Retour: ${a.retour_present ? a.retour_heure : 'NON'}]`)
+        .join(' // ');
       return [
         e.car, e.matricule, e.parent, e.contacts, e.quartier,
         e.nom, e.genre,
         e.aller_present ? 'OUI' : 'NON', e.aller_heure || '',
         e.retour_present ? 'OUI' : 'NON', e.retour_heure || '',
-        acc ? acc.type_acc : '', acc ? acc.nom_acc : '',
-        acc ? (acc.aller_present ? `OUI (${acc.aller_heure || ''})` : 'NON') : '',
-        acc ? (acc.retour_present ? `OUI (${acc.retour_heure || ''})` : 'NON') : ''
+        famAccs.length, accSummary
       ].map((v) => `"${String(v || '').replace(/"/g, '""')}"`).join(';');
     });
 
@@ -256,14 +302,14 @@ export default function ArbreNoelPage() {
     });
 
     return Object.values(grouped).filter((fam) => {
-      const acc = accompagnateurs[fam.matricule];
+      const famAccs = accByMatricule[fam.matricule] || [];
       const matchText =
         !q ||
         fam.parent.toLowerCase().includes(q) ||
         fam.matricule.toLowerCase().includes(q) ||
         fam.quartier.toLowerCase().includes(q) ||
         fam.kids.some((k) => k.nom.toLowerCase().includes(q)) ||
-        (acc && acc.nom_acc.toLowerCase().includes(q));
+        famAccs.some((a) => a.nom_acc.toLowerCase().includes(q) || a.type_acc.toLowerCase().includes(q));
 
       if (!matchText) return false;
 
@@ -271,23 +317,23 @@ export default function ArbreNoelPage() {
       if (filterStatus === 'PENDING_RETOUR') return fam.kids.some((k) => !k.retour_present);
       if (filterStatus === 'ALERT_RETOUR') {
         const kidAlert = fam.kids.some((k) => k.aller_present && !k.retour_present);
-        const accAlert = acc && acc.aller_present && !acc.retour_present;
+        const accAlert = famAccs.some((a) => a.aller_present && !a.retour_present);
         return kidAlert || accAlert;
       }
       return true;
     });
-  }, [enfants, accompagnateurs, selectedCar, search, filterStatus]);
+  }, [enfants, accByMatricule, selectedCar, search, filterStatus]);
 
   // Statistiques globales
   const globalStats = useMemo(() => {
     const totalKids = enfants.length;
     const allerKids = enfants.filter((e) => e.aller_present).length;
     const retourKids = enfants.filter((e) => e.retour_present).length;
-    const accList = Object.values(accompagnateurs);
-    const allerAcc = accList.filter((a) => a.aller_present).length;
-    const retourAcc = accList.filter((a) => a.retour_present).length;
+    const allerAcc = accompagnateurs.filter((a) => a.aller_present).length;
+    const retourAcc = accompagnateurs.filter((a) => a.retour_present).length;
     const missingRetourKids = enfants.filter((e) => e.aller_present && !e.retour_present);
-    return { totalKids, allerKids, retourKids, allerAcc, retourAcc, missingRetourKids };
+    const missingRetourAcc = accompagnateurs.filter((a) => a.aller_present && !a.retour_present);
+    return { totalKids, allerKids, retourKids, allerAcc, retourAcc, missingRetourKids, missingRetourAcc };
   }, [enfants, accompagnateurs]);
 
   if (loading) {
@@ -353,12 +399,12 @@ export default function ArbreNoelPage() {
 
       <main className="max-w-6xl mx-auto px-4 pt-5">
         {/* Bandeau Alerte Sécurité Retour */}
-        {globalStats.missingRetourKids.length > 0 && (
+        {(globalStats.missingRetourKids.length > 0 || globalStats.missingRetourAcc.length > 0) && (
           <div className="mb-4 bg-red-50 border-l-4 border-red-600 p-3 rounded-r-xl flex items-center justify-between gap-3 shadow-sm">
             <div className="flex items-center gap-2.5 text-red-800 text-sm">
               <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
               <span>
-                <strong>Vigilance Retour :</strong> {globalStats.missingRetourKids.length} enfant(s) pointé(s) à l'Aller n'ont pas encore été pointés au Retour.
+                <strong>Vigilance Retour :</strong> {globalStats.missingRetourKids.length} enfant(s) et {globalStats.missingRetourAcc.length} accompagnateur(s) pointés à l'Aller non pointés au Retour.
               </span>
             </div>
             {selectedCar && (
@@ -375,7 +421,6 @@ export default function ArbreNoelPage() {
         {/* VUE 1 : SÉLECTION DU CAR */}
         {!selectedCar && viewMode === 'car' && (
           <>
-            {/* Résumé rapide */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
               <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
                 <div className="text-xs text-slate-500 font-medium">Enfants Inscrits</div>
@@ -400,8 +445,8 @@ export default function ArbreNoelPage() {
                 </div>
               </div>
               <div className="bg-white p-4 rounded-xl shadow-sm border border-amber-200">
-                <div className="text-xs text-amber-700 font-medium">Accompagnateurs</div>
-                <div className="text-2xl font-extrabold text-amber-700">{Object.keys(accompagnateurs).length}</div>
+                <div className="text-xs text-amber-700 font-medium">Accompagnateurs Déclarés</div>
+                <div className="text-2xl font-extrabold text-amber-700">{accompagnateurs.length}</div>
               </div>
             </div>
 
@@ -412,7 +457,7 @@ export default function ArbreNoelPage() {
               {CARS.map((c) => {
                 const kids = enfants.filter((e) => e.car === c.id);
                 const matricules = new Set(kids.map((k) => k.matricule));
-                const accs = Object.values(accompagnateurs).filter((a) => matricules.has(a.matricule));
+                const accs = accompagnateurs.filter((a) => matricules.has(a.matricule));
                 const allerEnf = kids.filter((k) => k.aller_present).length;
                 const retourEnf = kids.filter((k) => k.retour_present).length;
                 const allerAcc = accs.filter((a) => a.aller_present).length;
@@ -486,7 +531,7 @@ export default function ArbreNoelPage() {
                   {CARS.map((c) => {
                     const kids = enfants.filter((e) => e.car === c.id);
                     const mats = new Set(kids.map((k) => k.matricule));
-                    const accs = Object.values(accompagnateurs).filter((a) => mats.has(a.matricule));
+                    const accs = accompagnateurs.filter((a) => mats.has(a.matricule));
                     const aEnf = kids.filter((k) => k.aller_present).length;
                     const aAcc = accs.filter((a) => a.aller_present).length;
                     const rEnf = kids.filter((k) => k.retour_present).length;
@@ -521,7 +566,6 @@ export default function ArbreNoelPage() {
         {/* VUE 3 : APPEL D'UN CAR SPÉCIFIQUE */}
         {selectedCar && (
           <div>
-            {/* Barre de recherche & actions */}
             <div className="bg-white p-3 rounded-2xl shadow-sm border border-slate-200 mb-4 flex flex-col sm:flex-row gap-2">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
@@ -529,7 +573,7 @@ export default function ArbreNoelPage() {
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Rechercher enfant, parent, matricule, quartier..."
+                  placeholder="Rechercher enfant, parent, accompagnateur, matricule, quartier..."
                   className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
@@ -557,7 +601,6 @@ export default function ArbreNoelPage() {
               </div>
             </div>
 
-            {/* Liste des Familles du Car */}
             <div className="space-y-3">
               {familiesInCar.length === 0 && (
                 <div className="bg-white p-8 rounded-2xl text-center text-slate-500 text-sm">
@@ -566,7 +609,7 @@ export default function ArbreNoelPage() {
               )}
 
               {familiesInCar.map((fam) => {
-                const acc = accompagnateurs[fam.matricule];
+                const famAccs = accByMatricule[fam.matricule] || [];
                 return (
                   <div key={fam.matricule} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
                     {/* En-tête Famille */}
@@ -604,64 +647,79 @@ export default function ArbreNoelPage() {
                       </div>
                     </div>
 
-                    {/* Bloc Accompagnateur */}
-                    <div className="px-4 py-2.5 bg-amber-50/60 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                      {acc ? (
-                        <>
-                          <div className="flex items-center gap-2 text-xs">
-                            <UserCheck className="w-4 h-4 text-amber-700" />
-                            <span className="font-bold text-amber-900">Accompagnateur ({acc.type_acc}) :</span>
-                            <span className="text-slate-800 font-medium">{acc.nom_acc}</span>
-                            <button
-                              onClick={() => {
-                                setAccType(acc.type_acc);
-                                setAccNom(acc.nom_acc);
-                                setAccModal({ matricule: fam.matricule, parentNom: fam.parent });
-                              }}
-                              className="text-[11px] underline text-slate-500 ml-1"
-                            >
-                              Modifier
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={() => toggleAcc(fam.matricule, 'aller')}
-                              className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 border ${
-                                acc.aller_present
-                                  ? 'bg-emerald-600 text-white border-emerald-600'
-                                  : 'bg-white text-slate-600 border-slate-300'
-                              }`}
-                            >
-                              {acc.aller_present ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                              Aller {acc.aller_heure ? `(${acc.aller_heure})` : ''}
-                            </button>
-                            <button
-                              onClick={() => toggleAcc(fam.matricule, 'retour')}
-                              className={`px-3 py-1 rounded-lg text-xs font-bold flex items-center gap-1 border ${
-                                acc.retour_present
-                                  ? 'bg-blue-600 text-white border-blue-600'
-                                  : acc.aller_present
-                                    ? 'bg-red-50 text-red-700 border-red-300'
+                    {/* Bloc Accompagnateurs Multiples */}
+                    <div className="px-4 py-2.5 bg-amber-50/70 border-b border-slate-200 space-y-2">
+                      {famAccs.map((acc) => {
+                        const accAlert = acc.aller_present && !acc.retour_present;
+                        return (
+                          <div
+                            key={acc.id}
+                            className="flex flex-wrap items-center justify-between gap-2 bg-white/80 px-3 py-2 rounded-xl border border-amber-200/80"
+                          >
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <UserCheck className="w-4 h-4 text-amber-700 shrink-0" />
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold">
+                                {acc.type_acc}
+                              </span>
+                              <span className="text-slate-900 font-semibold">{acc.nom_acc}</span>
+                              <button
+                                onClick={() => {
+                                  setAccType(acc.type_acc);
+                                  setAccNom(acc.nom_acc);
+                                  setAccModal({ matricule: fam.matricule, parentNom: fam.parent, editAcc: acc });
+                                }}
+                                className="text-[11px] underline text-slate-500 hover:text-slate-800"
+                              >
+                                Modifier
+                              </button>
+                              <button
+                                onClick={() => deleteAcc(acc.id)}
+                                className="text-slate-400 hover:text-red-600 p-0.5"
+                                title="Retirer cet accompagnateur"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => toggleAcc(acc, 'aller')}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border ${
+                                  acc.aller_present
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
                                     : 'bg-white text-slate-600 border-slate-300'
-                              }`}
-                            >
-                              {acc.retour_present ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
-                              Retour {acc.retour_heure ? `(${acc.retour_heure})` : ''}
-                            </button>
+                                }`}
+                              >
+                                {acc.aller_present ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                                Aller {acc.aller_heure ? `(${acc.aller_heure})` : ''}
+                              </button>
+                              <button
+                                onClick={() => toggleAcc(acc, 'retour')}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border ${
+                                  acc.retour_present
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : accAlert
+                                      ? 'bg-red-50 text-red-700 border-red-300'
+                                      : 'bg-white text-slate-600 border-slate-300'
+                                }`}
+                              >
+                                {acc.retour_present ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
+                                Retour {acc.retour_heure ? `(${acc.retour_heure})` : ''}
+                              </button>
+                            </div>
                           </div>
-                        </>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            setAccType('Mère');
-                            setAccNom(fam.parent);
-                            setAccModal({ matricule: fam.matricule, parentNom: fam.parent });
-                          }}
-                          className="text-xs font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1.5"
-                        >
-                          <Users className="w-4 h-4" /> + Déclarer un accompagnateur (Père, Mère, Autre)
-                        </button>
-                      )}
+                        );
+                      })}
+
+                      <button
+                        onClick={() => openAddAccModal(fam.matricule, fam.parent)}
+                        className="text-xs font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1.5 pt-0.5"
+                      >
+                        <Users className="w-4 h-4" />
+                        {famAccs.length === 0
+                          ? '+ Ajouter un accompagnateur (Père, Mère, Nounou / Autre)'
+                          : '+ Ajouter un autre accompagnateur (Père, Mère, Nounou / Autre)'}
+                      </button>
                     </div>
 
                     {/* Liste des Enfants */}
@@ -736,16 +794,20 @@ export default function ArbreNoelPage() {
       {accModal && (
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <form onSubmit={saveAccompagnateur} className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl">
-            <h3 className="font-bold text-base">Accompagnateur — Famille {accModal.parentNom}</h3>
-            <div className="grid grid-cols-3 gap-2">
-              {(['Père', 'Mère', 'Autre'] as const).map((t) => (
+            <h3 className="font-bold text-base">
+              {accModal.editAcc ? 'Modifier' : 'Ajouter'} un accompagnateur — {accModal.parentNom}
+            </h3>
+            <div className="grid grid-cols-4 gap-2">
+              {(['Père', 'Mère', 'Nounou', 'Autre'] as const).map((t) => (
                 <button
                   type="button"
                   key={t}
                   onClick={() => {
                     setAccType(t);
-                    if (t !== 'Autre') setAccNom(accModal.parentNom);
-                    else setAccNom('');
+                    if (!accModal.editAcc) {
+                      if (t === 'Père' || t === 'Mère') setAccNom(accModal.parentNom);
+                      else setAccNom('');
+                    }
                   }}
                   className={`py-2 rounded-xl text-xs font-bold border ${
                     accType === t ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700'
@@ -763,7 +825,7 @@ export default function ArbreNoelPage() {
                 value={accNom}
                 onChange={(e) => setAccNom(e.target.value)}
                 className="w-full px-3 py-2 border rounded-xl text-sm"
-                placeholder="Ex: KOUASSI Marie"
+                placeholder={accType === 'Nounou' ? 'Ex: Nounou Mariam' : 'Ex: KOUASSI Marie'}
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -771,7 +833,7 @@ export default function ArbreNoelPage() {
                 Annuler
               </button>
               <button type="submit" className="px-4 py-2 bg-emerald-700 text-white rounded-xl text-xs font-bold">
-                Enregistrer & Pointer Aller
+                {accModal.editAcc ? 'Enregistrer' : 'Ajouter & Pointer Aller'}
               </button>
             </div>
           </form>
@@ -787,7 +849,6 @@ export default function ArbreNoelPage() {
               <button onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-700 font-bold">✕</button>
             </div>
 
-            {/* Réaffecter un enfant existant */}
             <div>
               <h4 className="text-xs font-bold text-slate-600 uppercase mb-2">1. Transférer un enfant déjà inscrit vers ce car</h4>
               <div className="max-h-40 overflow-y-auto border rounded-xl divide-y text-xs">
@@ -810,7 +871,6 @@ export default function ArbreNoelPage() {
               </div>
             </div>
 
-            {/* Créer un enfant non listé */}
             <form onSubmit={handleAddEnfant} className="space-y-3 border-t pt-3">
               <h4 className="text-xs font-bold text-slate-600 uppercase">2. Nouvel enfant non inscrit sur la liste</h4>
               <div className="grid grid-cols-2 gap-2">
