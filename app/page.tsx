@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -21,14 +21,14 @@ interface Enfant {
   aller_heure: string | null;
   retour_present: boolean;
   retour_heure: string | null;
-  cadeau_recupere?: boolean;
+  cadeau_recuCollaborateur?: boolean;
   cadeau_heure?: string | null;
 }
 
 interface Accompagnateur {
   id: string;
   matricule: string;
-  type_acc: 'Père' | 'Mère' | 'Nounou (Autre)';
+  type_acc: 'Collaborateur' | 'Mère' | 'Nounou (Autre)';
   nom_acc: string;
   aller_present: boolean;
   aller_heure: string | null;
@@ -37,8 +37,8 @@ interface Accompagnateur {
 }
 
 type ComboPreset =
-  | 'PERE_MERE_NOUNOU'
-  | 'PERE_NOUNOU'
+  | 'Collaborateur_MERE_NOUNOU'
+  | 'Collaborateur_NOUNOU'
   | 'MERE_NOUNOU'
   | 'NOUNOU_SEULE'
   | 'UN_SEUL';
@@ -78,11 +78,11 @@ export default function ArbreNoelPage() {
     parentNom: string;
     editAcc?: Accompagnateur;
   } | null>(null);
-  const [preset, setPreset] = useState<ComboPreset>('PERE_MERE_NOUNOU');
-  const [nomPere, setNomPere] = useState('');
+  const [preset, setPreset] = useState<ComboPreset>('Collaborateur_MERE_NOUNOU');
+  const [nomCollaborateur, setNomCollaborateur] = useState('');
   const [nomMere, setNomMere] = useState('');
   const [nomNounou, setNomNounou] = useState('');
-  const [singleType, setSingleType] = useState<'Père' | 'Mère' | 'Nounou (Autre)'>('Nounou (Autre)');
+  const [singleType, setSingleType] = useState<'Collaborateur' | 'Mère' | 'Nounou (Autre)'>('Nounou (Autre)');
   const [singleNom, setSingleNom] = useState('');
 
   // Modal Ajout / Réaffectation Enfant
@@ -153,9 +153,9 @@ export default function ArbreNoelPage() {
 
   // Pointage Réception Cadeau
   const toggleCadeau = async (enf: Enfant) => {
-    const nextVal = !enf.cadeau_recupere;
+    const nextVal = !enf.cadeau_recuCollaborateur;
     const nextTime = nextVal ? getTimeNow() : null;
-    const patch = { cadeau_recupere: nextVal, cadeau_heure: nextTime };
+    const patch = { cadeau_recuCollaborateur: nextVal, cadeau_heure: nextTime };
 
     setEnfants((prev) => prev.map((e) => (e.id === enf.id ? { ...e, ...patch } : e)));
     await supabase.from('noel_enfants').update(patch).eq('id', enf.id);
@@ -182,8 +182,8 @@ export default function ArbreNoelPage() {
   };
 
   const openAddAccModal = (matricule: string, parentNom: string) => {
-    setPreset('PERE_MERE_NOUNOU');
-    setNomPere(parentNom);
+    setPreset('Collaborateur_MERE_NOUNOU');
+    setNomCollaborateur(parentNom);
     setNomMere('');
     setNomNounou('');
     setSingleType('Nounou (Autre)');
@@ -218,15 +218,15 @@ export default function ArbreNoelPage() {
 
     const toInsert: Accompagnateur[] = [];
 
-    if (preset === 'PERE_MERE_NOUNOU') {
+    if (preset === 'Collaborateur_MERE_NOUNOU') {
       toInsert.push(
-        { id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: 'Père', nom_acc: nomPere.trim() || `Père (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
+        { id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: 'Collaborateur', nom_acc: nomCollaborateur.trim() || `Collaborateur (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
         { id: `ACC-${accModal.matricule}-${baseId}-2`, matricule: accModal.matricule, type_acc: 'Mère', nom_acc: nomMere.trim() || `Mère (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
         { id: `ACC-${accModal.matricule}-${baseId}-3`, matricule: accModal.matricule, type_acc: 'Nounou (Autre)', nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null }
       );
-    } else if (preset === 'PERE_NOUNOU') {
+    } else if (preset === 'Collaborateur_NOUNOU') {
       toInsert.push(
-        { id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: 'Père', nom_acc: nomPere.trim() || `Père (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
+        { id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: 'Collaborateur', nom_acc: nomCollaborateur.trim() || `Collaborateur (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
         { id: `ACC-${accModal.matricule}-${baseId}-2`, matricule: accModal.matricule, type_acc: 'Nounou (Autre)', nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null }
       );
     } else if (preset === 'MERE_NOUNOU') {
@@ -284,7 +284,7 @@ export default function ArbreNoelPage() {
       aller_heure: getTimeNow(),
       retour_present: false,
       retour_heure: null,
-      cadeau_recupere: false,
+      cadeau_recuCollaborateur: false,
       cadeau_heure: null
     };
 
@@ -312,7 +312,7 @@ export default function ArbreNoelPage() {
         e.nom, e.genre,
         e.aller_present ? 'OUI' : 'NON', e.aller_heure || '',
         e.retour_present ? 'OUI' : 'NON', e.retour_heure || '',
-        e.cadeau_recupere ? 'OUI' : 'NON', e.cadeau_heure || '',
+        e.cadeau_recuCollaborateur ? 'OUI' : 'NON', e.cadeau_heure || '',
         famAccs.length, accSummary
       ].map((v) => `"${String(v || '').replace(/"/g, '""')}"`).join(';');
     });
@@ -337,8 +337,8 @@ export default function ArbreNoelPage() {
         e.matricule.toLowerCase().includes(q) ||
         e.car.toLowerCase().includes(q);
       if (!matchSearch) return false;
-      if (giftFilter === 'PENDING') return !e.cadeau_recupere;
-      if (giftFilter === 'DONE') return Boolean(e.cadeau_recupere);
+      if (giftFilter === 'PENDING') return !e.cadeau_recuCollaborateur;
+      if (giftFilter === 'DONE') return Boolean(e.cadeau_recuCollaborateur);
       return true;
     });
   }, [enfants, giftSearch, giftFilter]);
@@ -381,7 +381,7 @@ export default function ArbreNoelPage() {
     const totalKids = enfants.length;
     const allerKids = enfants.filter((e) => e.aller_present).length;
     const retourKids = enfants.filter((e) => e.retour_present).length;
-    const cadeauxDone = enfants.filter((e) => e.cadeau_recupere).length;
+    const cadeauxDone = enfants.filter((e) => e.cadeau_recuCollaborateur).length;
     const allerAcc = accompagnateurs.filter((a) => a.aller_present).length;
     const retourAcc = accompagnateurs.filter((a) => a.retour_present).length;
     const missingRetourKids = enfants.filter((e) => e.aller_present && !e.retour_present);
@@ -563,7 +563,7 @@ export default function ArbreNoelPage() {
                 <div
                   key={kid.id}
                   className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition ${
-                    kid.cadeau_recupere ? 'bg-emerald-50/50' : 'hover:bg-slate-50'
+                    kid.cadeau_recuCollaborateur ? 'bg-emerald-50/50' : 'hover:bg-slate-50'
                   }`}
                 >
                   <div className="flex items-center gap-3">
@@ -585,12 +585,12 @@ export default function ArbreNoelPage() {
                   <button
                     onClick={() => toggleCadeau(kid)}
                     className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition shrink-0 ${
-                      kid.cadeau_recupere
+                      kid.cadeau_recuCollaborateur
                         ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
                         : 'bg-white text-red-700 border-red-300 hover:bg-red-50'
                     }`}
                   >
-                    {kid.cadeau_recupere ? (
+                    {kid.cadeau_recuCollaborateur ? (
                       <>
                         <CheckCircle2 className="w-4 h-4" />
                         Cadeau remis ({kid.cadeau_heure})
@@ -731,7 +731,7 @@ export default function ArbreNoelPage() {
                     const aAcc = accs.filter((a) => a.aller_present).length;
                     const rEnf = kids.filter((k) => k.retour_present).length;
                     const rAcc = accs.filter((a) => a.retour_present).length;
-                    const gDone = kids.filter((k) => k.cadeau_recupere).length;
+                    const gDone = kids.filter((k) => k.cadeau_recuCollaborateur).length;
                     return (
                       <tr key={c.id} className="border-b hover:bg-slate-50">
                         <td className="p-3 font-bold">{c.label}</td>
@@ -866,7 +866,7 @@ export default function ArbreNoelPage() {
                       })}
                       <button onClick={() => openAddAccModal(fam.matricule, fam.parent)} className="text-xs font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1.5 pt-0.5">
                         <Users className="w-4 h-4" />
-                        + Déclarer les accompagnateurs (Père + Mère + Nounou / Père ou Mère + Nounou / Nounou seule)
+                        + Déclarer les accompagnateurs (Collaborateur + Mère + Nounou / Collaborateur ou Mère + Nounou / Nounou seule)
                       </button>
                     </div>
 
@@ -919,7 +919,7 @@ export default function ArbreNoelPage() {
             {accModal.editAcc ? (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2">
-                  {(['Père', 'Mère', 'Nounou (Autre)'] as const).map((t) => (
+                  {(['Collaborateur', 'Mère', 'Nounou (Autre)'] as const).map((t) => (
                     <button type="button" key={t} onClick={() => setSingleType(t)} className={`py-2 px-2 rounded-xl text-xs font-bold border ${singleType === t ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700'}`}>{t}</button>
                   ))}
                 </div>
@@ -928,24 +928,24 @@ export default function ArbreNoelPage() {
             ) : (
               <>
                 <div className="grid grid-cols-1 gap-2">
-                  <button type="button" onClick={() => setPreset('PERE_MERE_NOUNOU')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'PERE_MERE_NOUNOU' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>1️⃣ Père + Mère + Nounou (Autre)</button>
+                  <button type="button" onClick={() => setPreset('Collaborateur_MERE_NOUNOU')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'Collaborateur_MERE_NOUNOU' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>1️⃣ Collaborateur + Mère + Nounou (Autre)</button>
                   <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={() => setPreset('PERE_NOUNOU')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'PERE_NOUNOU' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>2️⃣a Père + Nounou (Autre)</button>
+                    <button type="button" onClick={() => setPreset('Collaborateur_NOUNOU')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'Collaborateur_NOUNOU' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>2️⃣a Collaborateur + Nounou (Autre)</button>
                     <button type="button" onClick={() => setPreset('MERE_NOUNOU')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'MERE_NOUNOU' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>2️⃣b Mère + Nounou (Autre)</button>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => setPreset('NOUNOU_SEULE')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'NOUNOU_SEULE' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>3️⃣ Nounou (Autre) seule</button>
-                    <button type="button" onClick={() => setPreset('UN_SEUL')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'UN_SEUL' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>➕ 1 seul (Père ou Mère)</button>
+                    <button type="button" onClick={() => setPreset('UN_SEUL')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'UN_SEUL' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>➕ 1 seul (Collaborateur ou Mère)</button>
                   </div>
                 </div>
                 <div className="space-y-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                  {(preset === 'PERE_MERE_NOUNOU' || preset === 'PERE_NOUNOU') && <input type="text" required value={nomPere} onChange={(e) => setNomPere(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom du père" />}
-                  {(preset === 'PERE_MERE_NOUNOU' || preset === 'MERE_NOUNOU') && <input type="text" required value={nomMere} onChange={(e) => setNomMere(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom de la mère" />}
+                  {(preset === 'Collaborateur_MERE_NOUNOU' || preset === 'Collaborateur_NOUNOU') && <input type="text" required value={nomCollaborateur} onChange={(e) => setNomCollaborateur(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom du Collaborateur" />}
+                  {(preset === 'Collaborateur_MERE_NOUNOU' || preset === 'MERE_NOUNOU') && <input type="text" required value={nomMere} onChange={(e) => setNomMere(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom de la mère" />}
                   {(preset !== 'UN_SEUL') && <input type="text" required value={nomNounou} onChange={(e) => setNomNounou(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom de la Nounou (Autre)" />}
                   {preset === 'UN_SEUL' && (
                     <>
                       <div className="grid grid-cols-2 gap-2">
-                        {(['Père', 'Mère'] as const).map((t) => (
+                        {(['Collaborateur', 'Mère'] as const).map((t) => (
                           <button type="button" key={t} onClick={() => { setSingleType(t); setSingleNom(accModal.parentNom); }} className={`py-1.5 rounded-lg text-xs font-bold border ${singleType === t ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-700'}`}>{t}</button>
                         ))}
                       </div>
