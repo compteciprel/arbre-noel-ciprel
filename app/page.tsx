@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import {
   Bus, Users, CheckCircle2, Clock, Search, Phone, Home,
-  Download, Printer, UserPlus, AlertTriangle, RefreshCw, ShieldCheck, UserCheck, Trash2
+  Download, Printer, UserPlus, AlertTriangle, RefreshCw, ShieldCheck, UserCheck, Trash2, Gift
 } from 'lucide-react';
 
 interface Enfant {
@@ -21,6 +21,8 @@ interface Enfant {
   aller_heure: string | null;
   retour_present: boolean;
   retour_heure: string | null;
+  cadeau_recupere?: boolean;
+  cadeau_heure?: string | null;
 }
 
 interface Accompagnateur {
@@ -59,13 +61,18 @@ export default function ArbreNoelPage() {
   const [enfants, setEnfants] = useState<Enfant[]>([]);
   const [accompagnateurs, setAccompagnateurs] = useState<Accompagnateur[]>([]);
   const [selectedCar, setSelectedCar] = useState<string | null>(null);
-  const [viewMode, setViewMode] = useState<'car' | 'admin'>('car');
+  const [viewMode, setViewMode] = useState<'car' | 'admin' | 'cadeaux'>('car');
   const [search, setSearch] = useState('');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING_ALLER' | 'PENDING_RETOUR' | 'ALERT_RETOUR'>('ALL');
+
+  // Filtres spécifiques à l'espace Cadeaux
+  const [giftSearch, setGiftSearch] = useState('');
+  const [giftFilter, setGiftFilter] = useState<'ALL' | 'PENDING' | 'DONE'>('ALL');
+
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
 
-  // Modal Accompagnateurs (Formules ou Édition)
+  // Modal Accompagnateurs
   const [accModal, setAccModal] = useState<{
     matricule: string;
     parentNom: string;
@@ -126,10 +133,11 @@ export default function ArbreNoelPage() {
     setSelectedCar(null);
     setViewMode('car');
     setSearch('');
+    setGiftSearch('');
     setFilterStatus('ALL');
   };
 
-  // Pointage Enfant
+  // Pointage Enfant (Aller / Retour)
   const toggleEnfant = async (enf: Enfant, phase: 'aller' | 'retour') => {
     const isAller = phase === 'aller';
     const nextVal = isAller ? !enf.aller_present : !enf.retour_present;
@@ -138,6 +146,16 @@ export default function ArbreNoelPage() {
     const patch = isAller
       ? { aller_present: nextVal, aller_heure: nextTime }
       : { retour_present: nextVal, retour_heure: nextTime };
+
+    setEnfants((prev) => prev.map((e) => (e.id === enf.id ? { ...e, ...patch } : e)));
+    await supabase.from('noel_enfants').update(patch).eq('id', enf.id);
+  };
+
+  // Pointage Réception Cadeau
+  const toggleCadeau = async (enf: Enfant) => {
+    const nextVal = !enf.cadeau_recupere;
+    const nextTime = nextVal ? getTimeNow() : null;
+    const patch = { cadeau_recupere: nextVal, cadeau_heure: nextTime };
 
     setEnfants((prev) => prev.map((e) => (e.id === enf.id ? { ...e, ...patch } : e)));
     await supabase.from('noel_enfants').update(patch).eq('id', enf.id);
@@ -163,7 +181,6 @@ export default function ArbreNoelPage() {
     }
   };
 
-  // Ouvrir modal ajout formules accompagnateurs
   const openAddAccModal = (matricule: string, parentNom: string) => {
     setPreset('PERE_MERE_NOUNOU');
     setNomPere(parentNom);
@@ -174,14 +191,12 @@ export default function ArbreNoelPage() {
     setAccModal({ matricule, parentNom });
   };
 
-  // Ouvrir modal édition d'un accompagnateur existant
   const openEditAccModal = (matricule: string, parentNom: string, acc: Accompagnateur) => {
     setSingleType(acc.type_acc);
     setSingleNom(acc.nom_acc);
     setAccModal({ matricule, parentNom, editAcc: acc });
   };
 
-  // Enregistrer les accompagnateurs selon la formule choisie
   const saveAccompagnateurs = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!accModal) return;
@@ -189,7 +204,6 @@ export default function ArbreNoelPage() {
     const now = getTimeNow();
     const baseId = Date.now();
 
-    // Cas édition individuelle
     if (accModal.editAcc) {
       const updated: Accompagnateur = {
         ...accModal.editAcc,
@@ -202,110 +216,28 @@ export default function ArbreNoelPage() {
       return;
     }
 
-    // Cas création selon les 3 choix + ajout unitaire
     const toInsert: Accompagnateur[] = [];
 
     if (preset === 'PERE_MERE_NOUNOU') {
       toInsert.push(
-        {
-          id: `ACC-${accModal.matricule}-${baseId}-1`,
-          matricule: accModal.matricule,
-          type_acc: 'Père',
-          nom_acc: nomPere.trim() || `Père (${accModal.parentNom})`,
-          aller_present: true,
-          aller_heure: now,
-          retour_present: false,
-          retour_heure: null
-        },
-        {
-          id: `ACC-${accModal.matricule}-${baseId}-2`,
-          matricule: accModal.matricule,
-          type_acc: 'Mère',
-          nom_acc: nomMere.trim() || `Mère (${accModal.parentNom})`,
-          aller_present: true,
-          aller_heure: now,
-          retour_present: false,
-          retour_heure: null
-        },
-        {
-          id: `ACC-${accModal.matricule}-${baseId}-3`,
-          matricule: accModal.matricule,
-          type_acc: 'Nounou (Autre)',
-          nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`,
-          aller_present: true,
-          aller_heure: now,
-          retour_present: false,
-          retour_heure: null
-        }
+        { id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: 'Père', nom_acc: nomPere.trim() || `Père (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
+        { id: `ACC-${accModal.matricule}-${baseId}-2`, matricule: accModal.matricule, type_acc: 'Mère', nom_acc: nomMere.trim() || `Mère (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
+        { id: `ACC-${accModal.matricule}-${baseId}-3`, matricule: accModal.matricule, type_acc: 'Nounou (Autre)', nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null }
       );
     } else if (preset === 'PERE_NOUNOU') {
       toInsert.push(
-        {
-          id: `ACC-${accModal.matricule}-${baseId}-1`,
-          matricule: accModal.matricule,
-          type_acc: 'Père',
-          nom_acc: nomPere.trim() || `Père (${accModal.parentNom})`,
-          aller_present: true,
-          aller_heure: now,
-          retour_present: false,
-          retour_heure: null
-        },
-        {
-          id: `ACC-${accModal.matricule}-${baseId}-2`,
-          matricule: accModal.matricule,
-          type_acc: 'Nounou (Autre)',
-          nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`,
-          aller_present: true,
-          aller_heure: now,
-          retour_present: false,
-          retour_heure: null
-        }
+        { id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: 'Père', nom_acc: nomPere.trim() || `Père (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
+        { id: `ACC-${accModal.matricule}-${baseId}-2`, matricule: accModal.matricule, type_acc: 'Nounou (Autre)', nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null }
       );
     } else if (preset === 'MERE_NOUNOU') {
       toInsert.push(
-        {
-          id: `ACC-${accModal.matricule}-${baseId}-1`,
-          matricule: accModal.matricule,
-          type_acc: 'Mère',
-          nom_acc: nomMere.trim() || `Mère (${accModal.parentNom})`,
-          aller_present: true,
-          aller_heure: now,
-          retour_present: false,
-          retour_heure: null
-        },
-        {
-          id: `ACC-${accModal.matricule}-${baseId}-2`,
-          matricule: accModal.matricule,
-          type_acc: 'Nounou (Autre)',
-          nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`,
-          aller_present: true,
-          aller_heure: now,
-          retour_present: false,
-          retour_heure: null
-        }
+        { id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: 'Mère', nom_acc: nomMere.trim() || `Mère (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null },
+        { id: `ACC-${accModal.matricule}-${baseId}-2`, matricule: accModal.matricule, type_acc: 'Nounou (Autre)', nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null }
       );
     } else if (preset === 'NOUNOU_SEULE') {
-      toInsert.push({
-        id: `ACC-${accModal.matricule}-${baseId}-1`,
-        matricule: accModal.matricule,
-        type_acc: 'Nounou (Autre)',
-        nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`,
-        aller_present: true,
-        aller_heure: now,
-        retour_present: false,
-        retour_heure: null
-      });
+      toInsert.push({ id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: 'Nounou (Autre)', nom_acc: nomNounou.trim() || `Nounou (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null });
     } else {
-      toInsert.push({
-        id: `ACC-${accModal.matricule}-${baseId}-1`,
-        matricule: accModal.matricule,
-        type_acc: singleType,
-        nom_acc: singleNom.trim() || `${singleType} (${accModal.parentNom})`,
-        aller_present: true,
-        aller_heure: now,
-        retour_present: false,
-        retour_heure: null
-      });
+      toInsert.push({ id: `ACC-${accModal.matricule}-${baseId}-1`, matricule: accModal.matricule, type_acc: singleType, nom_acc: singleNom.trim() || `${singleType} (${accModal.parentNom})`, aller_present: true, aller_heure: now, retour_present: false, retour_heure: null });
     }
 
     setAccompagnateurs((prev) => [...prev, ...toInsert]);
@@ -313,13 +245,11 @@ export default function ArbreNoelPage() {
     await supabase.from('noel_accompagnateurs').insert(toInsert);
   };
 
-  // Supprimer un Accompagnateur
   const deleteAcc = async (accId: string) => {
     setAccompagnateurs((prev) => prev.filter((a) => a.id !== accId));
     await supabase.from('noel_accompagnateurs').delete().eq('id', accId);
   };
 
-  // Pointage Accompagnateur
   const toggleAcc = async (acc: Accompagnateur, phase: 'aller' | 'retour') => {
     const isAller = phase === 'aller';
     const nextVal = isAller ? !acc.aller_present : !acc.retour_present;
@@ -332,13 +262,11 @@ export default function ArbreNoelPage() {
     await supabase.from('noel_accompagnateurs').update(patch).eq('id', acc.id);
   };
 
-  // Réaffecter un enfant à ce car
   const reassignEnfant = async (id: string, targetCar: string) => {
     setEnfants((prev) => prev.map((e) => (e.id === id ? { ...e, car: targetCar } : e)));
     await supabase.from('noel_enfants').update({ car: targetCar }).eq('id', id);
   };
 
-  // Ajouter un nouvel enfant imprévu
   const handleAddEnfant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCar || !newEnfant.nom.trim()) return;
@@ -355,7 +283,9 @@ export default function ArbreNoelPage() {
       aller_present: true,
       aller_heure: getTimeNow(),
       retour_present: false,
-      retour_heure: null
+      retour_heure: null,
+      cadeau_recupere: false,
+      cadeau_heure: null
     };
 
     setEnfants((prev) => [record, ...prev]);
@@ -364,11 +294,12 @@ export default function ArbreNoelPage() {
     await supabase.from('noel_enfants').insert(record);
   };
 
-  // Export CSV / Excel
+  // Export CSV / Excel (incluant la colonne Cadeau)
   const exportCSV = () => {
     const headers = [
       'Car', 'Matricule', 'Parent Agent', 'Contacts', 'Quartier',
       'Enfant', 'Genre', 'Aller Présent', 'Heure Aller', 'Retour Présent', 'Heure Retour',
+      'Cadeau Récupéré', 'Heure Cadeau',
       'Nb Accompagnateurs', 'Détail Accompagnateurs (Aller / Retour)'
     ];
     const rows = enfants.map((e) => {
@@ -381,6 +312,7 @@ export default function ArbreNoelPage() {
         e.nom, e.genre,
         e.aller_present ? 'OUI' : 'NON', e.aller_heure || '',
         e.retour_present ? 'OUI' : 'NON', e.retour_heure || '',
+        e.cadeau_recupere ? 'OUI' : 'NON', e.cadeau_heure || '',
         famAccs.length, accSummary
       ].map((v) => `"${String(v || '').replace(/"/g, '""')}"`).join(';');
     });
@@ -394,7 +326,23 @@ export default function ArbreNoelPage() {
     a.click();
   };
 
-  // Regroupement par famille pour le car sélectionné
+  // Liste filtrée pour l'espace Cadeaux
+  const filteredGiftKids = useMemo(() => {
+    const q = giftSearch.toLowerCase().trim();
+    return enfants.filter((e) => {
+      const matchSearch =
+        !q ||
+        e.nom.toLowerCase().includes(q) ||
+        e.parent.toLowerCase().includes(q) ||
+        e.matricule.toLowerCase().includes(q) ||
+        e.car.toLowerCase().includes(q);
+      if (!matchSearch) return false;
+      if (giftFilter === 'PENDING') return !e.cadeau_recupere;
+      if (giftFilter === 'DONE') return Boolean(e.cadeau_recupere);
+      return true;
+    });
+  }, [enfants, giftSearch, giftFilter]);
+
   const familiesInCar = useMemo(() => {
     if (!selectedCar) return [];
     const carKids = enfants.filter((e) => e.car === selectedCar);
@@ -404,13 +352,7 @@ export default function ArbreNoelPage() {
     carKids.forEach((k) => {
       const key = k.matricule !== '—' ? k.matricule : `NOM-${k.parent}-${k.id}`;
       if (!grouped[key]) {
-        grouped[key] = {
-          matricule: key,
-          parent: k.parent,
-          contacts: k.contacts,
-          quartier: k.quartier,
-          kids: []
-        };
+        grouped[key] = { matricule: key, parent: k.parent, contacts: k.contacts, quartier: k.quartier, kids: [] };
       }
       grouped[key].kids.push(k);
     });
@@ -426,28 +368,25 @@ export default function ArbreNoelPage() {
         famAccs.some((a) => a.nom_acc.toLowerCase().includes(q) || a.type_acc.toLowerCase().includes(q));
 
       if (!matchText) return false;
-
       if (filterStatus === 'PENDING_ALLER') return fam.kids.some((k) => !k.aller_present);
       if (filterStatus === 'PENDING_RETOUR') return fam.kids.some((k) => !k.retour_present);
       if (filterStatus === 'ALERT_RETOUR') {
-        const kidAlert = fam.kids.some((k) => k.aller_present && !k.retour_present);
-        const accAlert = famAccs.some((a) => a.aller_present && !a.retour_present);
-        return kidAlert || accAlert;
+        return fam.kids.some((k) => k.aller_present && !k.retour_present) || famAccs.some((a) => a.aller_present && !a.retour_present);
       }
       return true;
     });
   }, [enfants, accByMatricule, selectedCar, search, filterStatus]);
 
-  // Statistiques globales
   const globalStats = useMemo(() => {
     const totalKids = enfants.length;
     const allerKids = enfants.filter((e) => e.aller_present).length;
     const retourKids = enfants.filter((e) => e.retour_present).length;
+    const cadeauxDone = enfants.filter((e) => e.cadeau_recupere).length;
     const allerAcc = accompagnateurs.filter((a) => a.aller_present).length;
     const retourAcc = accompagnateurs.filter((a) => a.retour_present).length;
     const missingRetourKids = enfants.filter((e) => e.aller_present && !e.retour_present);
     const missingRetourAcc = accompagnateurs.filter((a) => a.aller_present && !a.retour_present);
-    return { totalKids, allerKids, retourKids, allerAcc, retourAcc, missingRetourKids, missingRetourAcc };
+    return { totalKids, allerKids, retourKids, cadeauxDone, allerAcc, retourAcc, missingRetourKids, missingRetourAcc };
   }, [enfants, accompagnateurs]);
 
   if (loading) {
@@ -465,7 +404,7 @@ export default function ArbreNoelPage() {
       <header className="bg-gradient-to-r from-emerald-800 via-emerald-700 to-red-700 text-white shadow-md sticky top-0 z-30">
         <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
-            {(selectedCar || viewMode === 'admin') && (
+            {(selectedCar || viewMode !== 'car') && (
               <button
                 onClick={goHome}
                 className="px-3 py-2 bg-white text-emerald-900 hover:bg-emerald-50 rounded-xl font-bold text-xs flex items-center gap-1.5 shadow-sm transition"
@@ -483,12 +422,29 @@ export default function ArbreNoelPage() {
                 </span>
               </h1>
               <p className="text-xs text-emerald-100">
-                {selectedCar ? `Responsable ${selectedCar}` : viewMode === 'admin' ? 'Tableau de bord Coordinateur' : 'Suivi des Cars, Enfants & Accompagnateurs'}
+                {selectedCar
+                  ? `Responsable ${selectedCar}`
+                  : viewMode === 'admin'
+                    ? 'Tableau de bord Coordinateur'
+                    : viewMode === 'cadeaux'
+                      ? 'Espace Réception & Distribution des Cadeaux'
+                      : 'Suivi des Cars, Enfants, Accompagnateurs & Cadeaux'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => { setSelectedCar(null); setViewMode(viewMode === 'cadeaux' ? 'car' : 'cadeaux'); }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
+                viewMode === 'cadeaux'
+                  ? 'bg-red-500 text-white ring-2 ring-white'
+                  : 'bg-white/20 hover:bg-white/30 text-white'
+              }`}
+            >
+              <Gift className="w-4 h-4" />
+              Cadeaux ({globalStats.cadeauxDone}/{globalStats.totalKids})
+            </button>
             <button
               onClick={() => { setSelectedCar(null); setViewMode(viewMode === 'admin' ? 'car' : 'admin'); }}
               className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1.5"
@@ -513,8 +469,8 @@ export default function ArbreNoelPage() {
       </header>
 
       <main className="max-w-6xl mx-auto px-4 pt-5">
-        {/* Bandeau Alerte Sécurité Retour */}
-        {(globalStats.missingRetourKids.length > 0 || globalStats.missingRetourAcc.length > 0) && (
+        {/* Bandeau Alerte Sécurité Retour (masqué dans l'espace cadeaux pour plus de clarté) */}
+        {viewMode !== 'cadeaux' && (globalStats.missingRetourKids.length > 0 || globalStats.missingRetourAcc.length > 0) && (
           <div className="mb-4 bg-red-50 border-l-4 border-red-600 p-3 rounded-r-xl flex items-center justify-between gap-3 shadow-sm">
             <div className="flex items-center gap-2.5 text-red-800 text-sm">
               <AlertTriangle className="w-5 h-5 text-red-600 shrink-0" />
@@ -530,6 +486,125 @@ export default function ArbreNoelPage() {
                 {filterStatus === 'ALERT_RETOUR' ? 'Tout afficher' : 'Voir dans ce car'}
               </button>
             )}
+          </div>
+        )}
+
+        {/* VUE 0 : ESPACE RÉCEPTION DES CADEAUX */}
+        {viewMode === 'cadeaux' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-3">
+              <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 text-center">
+                <div className="text-xs text-slate-500 font-semibold">Total Cadeaux</div>
+                <div className="text-2xl font-extrabold text-slate-800">{globalStats.totalKids}</div>
+              </div>
+              <div className="bg-emerald-50 p-4 rounded-2xl shadow-sm border border-emerald-200 text-center">
+                <div className="text-xs text-emerald-700 font-semibold">Cadeaux Remis</div>
+                <div className="text-2xl font-extrabold text-emerald-700">{globalStats.cadeauxDone}</div>
+              </div>
+              <div className="bg-amber-50 p-4 rounded-2xl shadow-sm border border-amber-200 text-center">
+                <div className="text-xs text-amber-700 font-semibold">Restants à remettre</div>
+                <div className="text-2xl font-extrabold text-amber-700">{globalStats.totalKids - globalStats.cadeauxDone}</div>
+              </div>
+            </div>
+
+            {/* Barre de recherche principale pour l'appel des cadeaux */}
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+              <div className="relative">
+                <Search className="w-5 h-5 text-red-600 absolute left-3.5 top-3.5" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={giftSearch}
+                  onChange={(e) => setGiftSearch(e.target.value)}
+                  placeholder="Tapez le nom inscrit sur le cadeau (enfant, parent ou matricule)..."
+                  className="w-full pl-11 pr-10 py-3 text-base font-medium border-2 border-slate-200 rounded-xl focus:outline-none focus:border-red-500"
+                />
+                {giftSearch && (
+                  <button
+                    onClick={() => setGiftSearch('')}
+                    className="absolute right-3 top-3 text-slate-400 hover:text-slate-700 font-bold text-sm px-2 py-0.5 rounded bg-slate-100"
+                  >
+                    Effacer
+                  </button>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex gap-1.5">
+                  {(['ALL', 'PENDING', 'DONE'] as const).map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => setGiftFilter(f)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold ${
+                        giftFilter === f ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f === 'ALL' && `Tous (${globalStats.totalKids})`}
+                      {f === 'PENDING' && `En attente (${globalStats.totalKids - globalStats.cadeauxDone})`}
+                      {f === 'DONE' && `Déjà remis (${globalStats.cadeauxDone})`}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs text-slate-500 font-medium">
+                  {filteredGiftKids.length} résultat(s) affiché(s)
+                </span>
+              </div>
+            </div>
+
+            {/* Liste des enfants pour le pointage cadeau */}
+            <div className="bg-white rounded-2xl shadow-sm border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+              {filteredGiftKids.length === 0 && (
+                <div className="p-8 text-center text-slate-500 text-sm">
+                  Aucun enfant trouvé pour « {giftSearch} ».
+                </div>
+              )}
+
+              {filteredGiftKids.map((kid) => (
+                <div
+                  key={kid.id}
+                  className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 transition ${
+                    kid.cadeau_recupere ? 'bg-emerald-50/50' : 'hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                        kid.genre === 'F' ? 'bg-pink-100 text-pink-700' : 'bg-sky-100 text-sky-700'
+                      }`}
+                    >
+                      {kid.genre || '?'}
+                    </span>
+                    <div>
+                      <div className="font-bold text-sm text-slate-900">{kid.nom}</div>
+                      <div className="text-xs text-slate-500">
+                        Parent : <strong className="text-slate-700">{kid.parent}</strong> • Mat. {kid.matricule} • {kid.car}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => toggleCadeau(kid)}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition shrink-0 ${
+                      kid.cadeau_recupere
+                        ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                        : 'bg-white text-red-700 border-red-300 hover:bg-red-50'
+                    }`}
+                  >
+                    {kid.cadeau_recupere ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4" />
+                        Cadeau remis ({kid.cadeau_heure})
+                      </>
+                    ) : (
+                      <>
+                        <Gift className="w-4 h-4" />
+                        Marquer comme remis
+                      </>
+                    )}
+                  </button>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -559,10 +634,18 @@ export default function ArbreNoelPage() {
                   </span>
                 </div>
               </div>
-              <div className="bg-white p-4 rounded-xl shadow-sm border border-amber-200">
-                <div className="text-xs text-amber-700 font-medium">Accompagnateurs Déclarés</div>
-                <div className="text-2xl font-extrabold text-amber-700">{accompagnateurs.length}</div>
-              </div>
+              <button
+                onClick={() => setViewMode('cadeaux')}
+                className="text-left bg-red-50 hover:bg-red-100 p-4 rounded-xl shadow-sm border border-red-200 transition"
+              >
+                <div className="text-xs text-red-700 font-bold flex items-center gap-1">
+                  <Gift className="w-3.5 h-3.5" /> Cadeaux Remis
+                </div>
+                <div className="text-2xl font-extrabold text-red-700">
+                  {globalStats.cadeauxDone}
+                  <span className="text-xs font-normal text-red-600 ml-1">/ {globalStats.totalKids}</span>
+                </div>
+              </button>
             </div>
 
             <h2 className="text-base font-bold text-slate-700 mb-3">
@@ -632,13 +715,10 @@ export default function ArbreNoelPage() {
                 <thead>
                   <tr className="bg-slate-100 text-slate-700 border-b">
                     <th className="p-3">Car / Commune</th>
-                    <th className="p-3 text-center">Enfants Inscrits</th>
-                    <th className="p-3 text-center">Aller Enfants</th>
-                    <th className="p-3 text-center">Aller Acc.</th>
+                    <th className="p-3 text-center">Enfants</th>
                     <th className="p-3 text-center bg-emerald-50">Total Aller</th>
-                    <th className="p-3 text-center">Retour Enfants</th>
-                    <th className="p-3 text-center">Retour Acc.</th>
                     <th className="p-3 text-center bg-blue-50">Total Retour</th>
+                    <th className="p-3 text-center bg-red-50">Cadeaux Remis</th>
                     <th className="p-3 text-center">Action</th>
                   </tr>
                 </thead>
@@ -651,16 +731,14 @@ export default function ArbreNoelPage() {
                     const aAcc = accs.filter((a) => a.aller_present).length;
                     const rEnf = kids.filter((k) => k.retour_present).length;
                     const rAcc = accs.filter((a) => a.retour_present).length;
+                    const gDone = kids.filter((k) => k.cadeau_recupere).length;
                     return (
                       <tr key={c.id} className="border-b hover:bg-slate-50">
                         <td className="p-3 font-bold">{c.label}</td>
                         <td className="p-3 text-center">{kids.length}</td>
-                        <td className="p-3 text-center">{aEnf}</td>
-                        <td className="p-3 text-center">{aAcc}</td>
                         <td className="p-3 text-center font-extrabold text-emerald-700 bg-emerald-50/50">{aEnf + aAcc}</td>
-                        <td className="p-3 text-center">{rEnf}</td>
-                        <td className="p-3 text-center">{rAcc}</td>
                         <td className="p-3 text-center font-extrabold text-blue-700 bg-blue-50/50">{rEnf + rAcc}</td>
+                        <td className="p-3 text-center font-extrabold text-red-700 bg-red-50/50">{gDone} / {kids.length}</td>
                         <td className="p-3 text-center">
                           <button
                             onClick={() => { setSelectedCar(c.id); setViewMode('car'); }}
@@ -727,7 +805,6 @@ export default function ArbreNoelPage() {
                 const famAccs = accByMatricule[fam.matricule] || [];
                 return (
                   <div key={fam.matricule} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
-                    {/* En-tête Famille */}
                     <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <div className="flex items-center gap-2">
@@ -762,58 +839,24 @@ export default function ArbreNoelPage() {
                       </div>
                     </div>
 
-                    {/* Bloc Accompagnateurs */}
                     <div className="px-4 py-2.5 bg-amber-50/70 border-b border-slate-200 space-y-2">
                       {famAccs.map((acc) => {
                         const accAlert = acc.aller_present && !acc.retour_present;
                         return (
-                          <div
-                            key={acc.id}
-                            className="flex flex-wrap items-center justify-between gap-2 bg-white/90 px-3 py-2 rounded-xl border border-amber-200/80"
-                          >
+                          <div key={acc.id} className="flex flex-wrap items-center justify-between gap-2 bg-white/90 px-3 py-2 rounded-xl border border-amber-200/80">
                             <div className="flex flex-wrap items-center gap-2 text-xs">
                               <UserCheck className="w-4 h-4 text-amber-700 shrink-0" />
-                              <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold">
-                                {acc.type_acc}
-                              </span>
+                              <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold">{acc.type_acc}</span>
                               <span className="text-slate-900 font-semibold">{acc.nom_acc}</span>
-                              <button
-                                onClick={() => openEditAccModal(fam.matricule, fam.parent, acc)}
-                                className="text-[11px] underline text-slate-500 hover:text-slate-800"
-                              >
-                                Modifier
-                              </button>
-                              <button
-                                onClick={() => deleteAcc(acc.id)}
-                                className="text-slate-400 hover:text-red-600 p-0.5"
-                                title="Retirer cet accompagnateur"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              <button onClick={() => openEditAccModal(fam.matricule, fam.parent, acc)} className="text-[11px] underline text-slate-500 hover:text-slate-800">Modifier</button>
+                              <button onClick={() => deleteAcc(acc.id)} className="text-slate-400 hover:text-red-600 p-0.5" title="Retirer"><Trash2 className="w-3.5 h-3.5" /></button>
                             </div>
-
                             <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => toggleAcc(acc, 'aller')}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border ${
-                                  acc.aller_present
-                                    ? 'bg-emerald-600 text-white border-emerald-600'
-                                    : 'bg-white text-slate-600 border-slate-300'
-                                }`}
-                              >
+                              <button onClick={() => toggleAcc(acc, 'aller')} className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border ${acc.aller_present ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-300'}`}>
                                 {acc.aller_present ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
                                 Aller {acc.aller_heure ? `(${acc.aller_heure})` : ''}
                               </button>
-                              <button
-                                onClick={() => toggleAcc(acc, 'retour')}
-                                className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border ${
-                                  acc.retour_present
-                                    ? 'bg-blue-600 text-white border-blue-600'
-                                    : accAlert
-                                      ? 'bg-red-50 text-red-700 border-red-300'
-                                      : 'bg-white text-slate-600 border-slate-300'
-                                }`}
-                              >
+                              <button onClick={() => toggleAcc(acc, 'retour')} className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1 border ${acc.retour_present ? 'bg-blue-600 text-white border-blue-600' : accAlert ? 'bg-red-50 text-red-700 border-red-300' : 'bg-white text-slate-600 border-slate-300'}`}>
                                 {acc.retour_present ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
                                 Retour {acc.retour_heure ? `(${acc.retour_heure})` : ''}
                               </button>
@@ -821,68 +864,32 @@ export default function ArbreNoelPage() {
                           </div>
                         );
                       })}
-
-                      <button
-                        onClick={() => openAddAccModal(fam.matricule, fam.parent)}
-                        className="text-xs font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1.5 pt-0.5"
-                      >
+                      <button onClick={() => openAddAccModal(fam.matricule, fam.parent)} className="text-xs font-bold text-amber-800 hover:text-amber-950 flex items-center gap-1.5 pt-0.5">
                         <Users className="w-4 h-4" />
                         + Déclarer les accompagnateurs (Père + Mère + Nounou / Père ou Mère + Nounou / Nounou seule)
                       </button>
                     </div>
 
-                    {/* Liste des Enfants */}
                     <div className="divide-y divide-slate-100">
                       {fam.kids.map((kid) => {
                         const alertRetour = kid.aller_present && !kid.retour_present;
                         return (
-                          <div
-                            key={kid.id}
-                            className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
-                              alertRetour ? 'bg-red-50/40' : ''
-                            }`}
-                          >
+                          <div key={kid.id} className={`px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${alertRetour ? 'bg-red-50/40' : ''}`}>
                             <div className="flex items-center gap-2.5">
-                              <span
-                                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${
-                                  kid.genre === 'F' ? 'bg-pink-100 text-pink-700' : 'bg-sky-100 text-sky-700'
-                                }`}
-                              >
+                              <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold ${kid.genre === 'F' ? 'bg-pink-100 text-pink-700' : 'bg-sky-100 text-sky-700'}`}>
                                 {kid.genre || '?'}
                               </span>
                               <div>
                                 <div className="font-bold text-sm text-slate-900">{kid.nom}</div>
-                                {alertRetour && (
-                                  <span className="text-[11px] font-semibold text-red-600">
-                                    ⚠️ Présent à l'aller, non pointé au retour
-                                  </span>
-                                )}
+                                {alertRetour && <span className="text-[11px] font-semibold text-red-600">⚠️ Présent à l'aller, non pointé au retour</span>}
                               </div>
                             </div>
-
                             <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => toggleEnfant(kid, 'aller')}
-                                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
-                                  kid.aller_present
-                                    ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                                }`}
-                              >
+                              <button onClick={() => toggleEnfant(kid, 'aller')} className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${kid.aller_present ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`}>
                                 {kid.aller_present ? <CheckCircle2 className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
                                 Aller {kid.aller_heure ? `(${kid.aller_heure})` : ''}
                               </button>
-
-                              <button
-                                onClick={() => toggleEnfant(kid, 'retour')}
-                                className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${
-                                  kid.retour_present
-                                    ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                                    : alertRetour
-                                      ? 'bg-red-50 text-red-700 border-red-300 hover:bg-red-100'
-                                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                                }`}
-                              >
+                              <button onClick={() => toggleEnfant(kid, 'retour')} className={`px-3.5 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition ${kid.retour_present ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : alertRetour ? 'bg-red-50 text-red-700 border-red-300 hover:bg-red-100' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}`}>
                                 {kid.retour_present ? <CheckCircle2 className="w-4 h-4" /> : <Clock className="w-4 h-4" />}
                                 Retour {kid.retour_heure ? `(${kid.retour_heure})` : ''}
                               </button>
@@ -909,184 +916,48 @@ export default function ArbreNoelPage() {
               </h3>
               <button type="button" onClick={() => setAccModal(null)} className="text-slate-400 hover:text-slate-700 font-bold">✕</button>
             </div>
-
             {accModal.editAcc ? (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2">
                   {(['Père', 'Mère', 'Nounou (Autre)'] as const).map((t) => (
-                    <button
-                      type="button"
-                      key={t}
-                      onClick={() => setSingleType(t)}
-                      className={`py-2 px-2 rounded-xl text-xs font-bold border ${
-                        singleType === t ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700'
-                      }`}
-                    >
-                      {t}
-                    </button>
+                    <button type="button" key={t} onClick={() => setSingleType(t)} className={`py-2 px-2 rounded-xl text-xs font-bold border ${singleType === t ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-slate-50 text-slate-700'}`}>{t}</button>
                   ))}
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Nom & Prénoms</label>
-                  <input
-                    type="text"
-                    required
-                    value={singleNom}
-                    onChange={(e) => setSingleNom(e.target.value)}
-                    className="w-full px-3 py-2 border rounded-xl text-sm"
-                  />
-                </div>
+                <input type="text" required value={singleNom} onChange={(e) => setSingleNom(e.target.value)} className="w-full px-3 py-2 border rounded-xl text-sm" />
               </div>
             ) : (
               <>
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-slate-600 uppercase">Choisir la composition :</label>
-                  <div className="grid grid-cols-1 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setPreset('PERE_MERE_NOUNOU')}
-                      className={`p-3 rounded-xl border text-left text-xs transition ${
-                        preset === 'PERE_MERE_NOUNOU'
-                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold ring-1 ring-emerald-600'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      1️⃣ Père + Mère + Nounou (Autre)
-                    </button>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPreset('PERE_NOUNOU')}
-                        className={`p-3 rounded-xl border text-left text-xs transition ${
-                          preset === 'PERE_NOUNOU'
-                            ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold ring-1 ring-emerald-600'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        2️⃣a Père + Nounou (Autre)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPreset('MERE_NOUNOU')}
-                        className={`p-3 rounded-xl border text-left text-xs transition ${
-                          preset === 'MERE_NOUNOU'
-                            ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold ring-1 ring-emerald-600'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        2️⃣b Mère + Nounou (Autre)
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPreset('NOUNOU_SEULE')}
-                        className={`p-3 rounded-xl border text-left text-xs transition ${
-                          preset === 'NOUNOU_SEULE'
-                            ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold ring-1 ring-emerald-600'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        3️⃣ Nounou (Autre) seule
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPreset('UN_SEUL')}
-                        className={`p-3 rounded-xl border text-left text-xs transition ${
-                          preset === 'UN_SEUL'
-                            ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold ring-1 ring-emerald-600'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        ➕ 1 seul (Père ou Mère)
-                      </button>
-                    </div>
+                <div className="grid grid-cols-1 gap-2">
+                  <button type="button" onClick={() => setPreset('PERE_MERE_NOUNOU')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'PERE_MERE_NOUNOU' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>1️⃣ Père + Mère + Nounou (Autre)</button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => setPreset('PERE_NOUNOU')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'PERE_NOUNOU' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>2️⃣a Père + Nounou (Autre)</button>
+                    <button type="button" onClick={() => setPreset('MERE_NOUNOU')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'MERE_NOUNOU' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>2️⃣b Mère + Nounou (Autre)</button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => setPreset('NOUNOU_SEULE')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'NOUNOU_SEULE' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>3️⃣ Nounou (Autre) seule</button>
+                    <button type="button" onClick={() => setPreset('UN_SEUL')} className={`p-3 rounded-xl border text-left text-xs ${preset === 'UN_SEUL' ? 'bg-emerald-50 border-emerald-600 text-emerald-950 font-bold' : 'bg-white border-slate-200'}`}>➕ 1 seul (Père ou Mère)</button>
                   </div>
                 </div>
-
-                {/* Champs de saisie dynamiques selon la formule choisie */}
                 <div className="space-y-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
-                  {(preset === 'PERE_MERE_NOUNOU' || preset === 'PERE_NOUNOU') && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Nom & Prénoms du Père</label>
-                      <input
-                        type="text"
-                        required
-                        value={nomPere}
-                        onChange={(e) => setNomPere(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border rounded-xl text-sm"
-                        placeholder="Nom du père"
-                      />
-                    </div>
-                  )}
-
-                  {(preset === 'PERE_MERE_NOUNOU' || preset === 'MERE_NOUNOU') && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Nom & Prénoms de la Mère</label>
-                      <input
-                        type="text"
-                        required
-                        value={nomMere}
-                        onChange={(e) => setNomMere(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border rounded-xl text-sm"
-                        placeholder="Nom de la mère"
-                      />
-                    </div>
-                  )}
-
-                  {(preset === 'PERE_MERE_NOUNOU' || preset === 'PERE_NOUNOU' || preset === 'MERE_NOUNOU' || preset === 'NOUNOU_SEULE') && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Nom & Prénoms de la Nounou (Autre)</label>
-                      <input
-                        type="text"
-                        required
-                        value={nomNounou}
-                        onChange={(e) => setNomNounou(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border rounded-xl text-sm"
-                        placeholder="Ex: Nounou Mariam / Tante..."
-                      />
-                    </div>
-                  )}
-
+                  {(preset === 'PERE_MERE_NOUNOU' || preset === 'PERE_NOUNOU') && <input type="text" required value={nomPere} onChange={(e) => setNomPere(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom du père" />}
+                  {(preset === 'PERE_MERE_NOUNOU' || preset === 'MERE_NOUNOU') && <input type="text" required value={nomMere} onChange={(e) => setNomMere(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom de la mère" />}
+                  {(preset !== 'UN_SEUL') && <input type="text" required value={nomNounou} onChange={(e) => setNomNounou(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom de la Nounou (Autre)" />}
                   {preset === 'UN_SEUL' && (
                     <>
                       <div className="grid grid-cols-2 gap-2">
                         {(['Père', 'Mère'] as const).map((t) => (
-                          <button
-                            type="button"
-                            key={t}
-                            onClick={() => { setSingleType(t); setSingleNom(accModal.parentNom); }}
-                            className={`py-1.5 rounded-lg text-xs font-bold border ${
-                              singleType === t ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-700'
-                            }`}
-                          >
-                            {t}
-                          </button>
+                          <button type="button" key={t} onClick={() => { setSingleType(t); setSingleNom(accModal.parentNom); }} className={`py-1.5 rounded-lg text-xs font-bold border ${singleType === t ? 'bg-emerald-700 text-white border-emerald-700' : 'bg-white text-slate-700'}`}>{t}</button>
                         ))}
                       </div>
-                      <input
-                        type="text"
-                        required
-                        value={singleNom}
-                        onChange={(e) => setSingleNom(e.target.value)}
-                        className="w-full px-3 py-2 bg-white border rounded-xl text-sm"
-                        placeholder="Nom & Prénoms"
-                      />
+                      <input type="text" required value={singleNom} onChange={(e) => setSingleNom(e.target.value)} className="w-full px-3 py-2 bg-white border rounded-xl text-sm" placeholder="Nom & Prénoms" />
                     </>
                   )}
                 </div>
               </>
             )}
-
             <div className="flex justify-end gap-2 pt-1">
-              <button type="button" onClick={() => setAccModal(null)} className="px-4 py-2 text-xs font-semibold text-slate-600">
-                Annuler
-              </button>
-              <button type="submit" className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold">
-                {accModal.editAcc ? 'Enregistrer' : 'Valider & Pointer Aller'}
-              </button>
+              <button type="button" onClick={() => setAccModal(null)} className="px-4 py-2 text-xs font-semibold text-slate-600">Annuler</button>
+              <button type="submit" className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold">{accModal.editAcc ? 'Enregistrer' : 'Valider & Pointer Aller'}</button>
             </div>
           </form>
         </div>
@@ -1100,84 +971,26 @@ export default function ArbreNoelPage() {
               <h3 className="font-bold text-base">Ajouter / Réaffecter vers {selectedCar}</h3>
               <button onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-700 font-bold">✕</button>
             </div>
-
-            <div>
-              <h4 className="text-xs font-bold text-slate-600 uppercase mb-2">1. Transférer un enfant déjà inscrit vers ce car</h4>
-              <div className="max-h-40 overflow-y-auto border rounded-xl divide-y text-xs">
-                {enfants
-                  .filter((e) => e.car !== selectedCar)
-                  .map((e) => (
-                    <div key={e.id} className="p-2 flex items-center justify-between gap-2">
-                      <div>
-                        <div className="font-bold">{e.nom}</div>
-                        <div className="text-slate-500">Parent: {e.parent} • Actuel: {e.car}</div>
-                      </div>
-                      <button
-                        onClick={() => { reassignEnfant(e.id, selectedCar); setAddModalOpen(false); }}
-                        className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-bold shrink-0"
-                      >
-                        Prendre
-                      </button>
-                    </div>
-                  ))}
-              </div>
+            <div className="max-h-40 overflow-y-auto border rounded-xl divide-y text-xs">
+              {enfants.filter((e) => e.car !== selectedCar).map((e) => (
+                <div key={e.id} className="p-2 flex items-center justify-between gap-2">
+                  <div><div className="font-bold">{e.nom}</div><div className="text-slate-500">Parent: {e.parent} • Actuel: {e.car}</div></div>
+                  <button onClick={() => { reassignEnfant(e.id, selectedCar); setAddModalOpen(false); }} className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-bold shrink-0">Prendre</button>
+                </div>
+              ))}
             </div>
-
             <form onSubmit={handleAddEnfant} className="space-y-3 border-t pt-3">
-              <h4 className="text-xs font-bold text-slate-600 uppercase">2. Nouvel enfant non inscrit sur la liste</h4>
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="Matricule agent"
-                  value={newEnfant.matricule}
-                  onChange={(e) => setNewEnfant({ ...newEnfant, matricule: e.target.value })}
-                  className="px-3 py-2 border rounded-xl text-xs"
-                />
-                <select
-                  value={newEnfant.genre}
-                  onChange={(e) => setNewEnfant({ ...newEnfant, genre: e.target.value })}
-                  className="px-3 py-2 border rounded-xl text-xs"
-                >
-                  <option value="F">Fille (F)</option>
-                  <option value="M">Garçon (M)</option>
-                </select>
+                <input type="text" placeholder="Matricule agent" value={newEnfant.matricule} onChange={(e) => setNewEnfant({ ...newEnfant, matricule: e.target.value })} className="px-3 py-2 border rounded-xl text-xs" />
+                <select value={newEnfant.genre} onChange={(e) => setNewEnfant({ ...newEnfant, genre: e.target.value })} className="px-3 py-2 border rounded-xl text-xs"><option value="F">Fille (F)</option><option value="M">Garçon (M)</option></select>
               </div>
-              <input
-                type="text"
-                required
-                placeholder="Nom & Prénoms de l'enfant *"
-                value={newEnfant.nom}
-                onChange={(e) => setNewEnfant({ ...newEnfant, nom: e.target.value })}
-                className="w-full px-3 py-2 border rounded-xl text-xs"
-              />
-              <input
-                type="text"
-                placeholder="Nom du Parent Agent CIPREL"
-                value={newEnfant.parent}
-                onChange={(e) => setNewEnfant({ ...newEnfant, parent: e.target.value })}
-                className="w-full px-3 py-2 border rounded-xl text-xs"
-              />
+              <input type="text" required placeholder="Nom & Prénoms de l'enfant *" value={newEnfant.nom} onChange={(e) => setNewEnfant({ ...newEnfant, nom: e.target.value })} className="w-full px-3 py-2 border rounded-xl text-xs" />
+              <input type="text" placeholder="Nom du Parent Agent CIPREL" value={newEnfant.parent} onChange={(e) => setNewEnfant({ ...newEnfant, parent: e.target.value })} className="w-full px-3 py-2 border rounded-xl text-xs" />
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  placeholder="Téléphone"
-                  value={newEnfant.contacts}
-                  onChange={(e) => setNewEnfant({ ...newEnfant, contacts: e.target.value })}
-                  className="px-3 py-2 border rounded-xl text-xs"
-                />
-                <input
-                  type="text"
-                  placeholder="Quartier"
-                  value={newEnfant.quartier}
-                  onChange={(e) => setNewEnfant({ ...newEnfant, quartier: e.target.value })}
-                  className="px-3 py-2 border rounded-xl text-xs"
-                />
+                <input type="text" placeholder="Téléphone" value={newEnfant.contacts} onChange={(e) => setNewEnfant({ ...newEnfant, contacts: e.target.value })} className="px-3 py-2 border rounded-xl text-xs" />
+                <input type="text" placeholder="Quartier" value={newEnfant.quartier} onChange={(e) => setNewEnfant({ ...newEnfant, quartier: e.target.value })} className="px-3 py-2 border rounded-xl text-xs" />
               </div>
-              <div className="flex justify-end gap-2">
-                <button type="submit" className="px-4 py-2 bg-emerald-700 text-white rounded-xl text-xs font-bold">
-                  Ajouter & Pointer Aller
-                </button>
-              </div>
+              <div className="flex justify-end"><button type="submit" className="px-4 py-2 bg-emerald-700 text-white rounded-xl text-xs font-bold">Ajouter & Pointer Aller</button></div>
             </form>
           </div>
         </div>
