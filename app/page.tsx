@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
@@ -57,6 +57,8 @@ const getTimeNow = () => {
   return now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 };
 
+const ADMIN_PIN = '2026'; // Modifie ce code selon ton choix
+
 export default function ArbreNoelPage() {
   const [enfants, setEnfants] = useState<Enfant[]>([]);
   const [accompagnateurs, setAccompagnateurs] = useState<Accompagnateur[]>([]);
@@ -71,6 +73,28 @@ export default function ArbreNoelPage() {
 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+
+  // État pour le verrouillage Export / Impression
+  const [pinModal, setPinModal] = useState<'export' | 'print' | null>(null);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+
+  const handlePinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput.trim() === ADMIN_PIN) {
+      const action = pinModal;
+      setPinModal(null);
+      setPinInput('');
+      setPinError('');
+      if (action === 'export') {
+        exportCSV();
+      } else if (action === 'print') {
+        setTimeout(() => window.print(), 150);
+      }
+    } else {
+      setPinError('Code incorrect. Accès réservé à la coordination.');
+    }
+  };
 
   // Modal Accompagnateurs
   const [accModal, setAccModal] = useState<{
@@ -453,16 +477,16 @@ export default function ArbreNoelPage() {
               {viewMode === 'admin' ? 'Choix des Cars' : 'Vue Coordinateur'}
             </button>
             <button
-              onClick={exportCSV}
+              onClick={() => { setPinModal('export'); setPinInput(''); setPinError(''); }}
               className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-900 text-xs font-bold flex items-center gap-1.5"
             >
-              <Download className="w-4 h-4" /> Excel
+              <Download className="w-4 h-4" /> 🔒 Excel
             </button>
             <button
-              onClick={() => window.print()}
+              onClick={() => { setPinModal('print'); setPinInput(''); setPinError(''); }}
               className="hidden sm:flex px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold items-center gap-1.5"
             >
-              <Printer className="w-4 h-4" /> Imprimer
+              <Printer className="w-4 h-4" /> 🔒 Imprimer
             </button>
           </div>
         </div>
@@ -993,6 +1017,55 @@ export default function ArbreNoelPage() {
               <div className="flex justify-end"><button type="submit" className="px-4 py-2 bg-emerald-700 text-white rounded-xl text-xs font-bold">Ajouter & Pointer Aller</button></div>
             </form>
           </div>
+        </div>
+      )}
+      {/* MODAL CODE PIN POUR EXPORT & IMPRESSION */}
+      {pinModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handlePinSubmit} className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-base text-slate-800">
+                {pinModal === 'export' ? '🔒 Export Excel protégé' : '🔒 Impression protégée'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => { setPinModal(null); setPinInput(''); setPinError(''); }}
+                className="text-slate-400 hover:text-slate-700 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              Entrez le code administrateur pour {pinModal === 'export' ? 'télécharger le fichier Excel' : 'lancer l’impression'}.
+            </p>
+            <div>
+              <input
+                type="password"
+                autoFocus
+                required
+                value={pinInput}
+                onChange={(e) => { setPinInput(e.target.value); setPinError(''); }}
+                placeholder="Code PIN"
+                className="w-full px-3 py-2.5 border-2 border-slate-200 rounded-xl text-center text-lg font-bold tracking-widest focus:outline-none focus:border-emerald-600"
+              />
+              {pinError && <p className="text-xs text-red-600 font-semibold mt-1.5">{pinError}</p>}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => { setPinModal(null); setPinInput(''); setPinError(''); }}
+                className="px-4 py-2 text-xs font-semibold text-slate-600"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold"
+              >
+                Déverrouiller
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
