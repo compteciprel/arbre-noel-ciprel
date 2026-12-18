@@ -572,14 +572,14 @@ export default function ArbreNoelPage() {
               }`}
             >
               <Gift className="w-4 h-4" />
-              Cadeaux ({globalStats.cadeauxDone}/{globalStats.totalKids})
+              🔒 Cadeaux ({globalStats.cadeauxDone}/{globalStats.totalKids})
             </button>
             <button
               onClick={() => viewMode === 'admin' ? goHome() : requestAccess({ type: 'admin' })}
               className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1.5"
             >
               <ShieldCheck className="w-4 h-4" />
-              {viewMode === 'admin' ? 'Choix des Cars' : 'Vue Coordinateur'}
+              🔒 {viewMode === 'admin' ? 'Choix des Cars' : 'Vue Coordinateur'}
             </button>
             <button
               onClick={() => { setPinModal('export'); setPinInput(''); setPinError(''); }}
@@ -768,7 +768,7 @@ export default function ArbreNoelPage() {
                 className="text-left bg-red-50 hover:bg-red-100 p-4 rounded-xl shadow-sm border border-red-200 transition"
               >
                 <div className="text-xs text-red-700 font-bold flex items-center gap-1">
-                  <Gift className="w-3.5 h-3.5" /> Cadeaux Remis
+                  <Gift className="w-3.5 h-3.5" /> 🔒 Cadeaux Remis
                 </div>
                 <div className="text-2xl font-extrabold text-red-700">
                   {globalStats.cadeauxDone}
@@ -800,7 +800,7 @@ export default function ArbreNoelPage() {
                     <div className={`${c.color} text-white px-4 py-3 flex items-center justify-between`}>
                       <div className="flex items-center gap-2 font-bold">
                         <Bus className="w-5 h-5" />
-                        <span>{c.label}</span>
+                        <span>🔒 {c.label}</span>
                       </div>
                       <span className="text-xs bg-black/20 px-2.5 py-0.5 rounded-full font-semibold">
                         {kids.length} enfants
