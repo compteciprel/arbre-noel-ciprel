@@ -915,7 +915,21 @@ export default function ArbreNoelPage() {
                               </span>
                               <div>
                                 <div className="font-bold text-sm text-slate-900">{kid.nom}</div>
-                                {alertRetour && <span className="text-[11px] font-semibold text-red-600">⚠️ Présent à l'aller, non pointé au retour</span>}
+                                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                                  <select
+                                    value={kid.car}
+                                    onChange={(e) => reassignEnfant(kid.id, e.target.value)}
+                                    title="Réaffecter cet enfant vers un autre car"
+                                    className="text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-md px-1.5 py-0.5 cursor-pointer"
+                                  >
+                                    {CARS.map((c) => (
+                                      <option key={c.id} value={c.id}>
+                                        {c.id}
+                                      </option>
+                                    ))}
+                                  </select>
+                                  {alertRetour && <span className="text-[11px] font-semibold text-red-600">⚠️ Présent à l'aller, non pointé au retour</span>}
+                                </div>
                               </div>
                             </div>
                             <div className="flex items-center gap-2">
