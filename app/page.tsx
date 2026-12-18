@@ -79,6 +79,99 @@ export default function ArbreNoelPage() {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
 
+  // États de déverrouillage DCP par rubrique (valables pour la session)
+  const [carsUnlocked, setCarsUnlocked] = useState(false);
+  const [giftsUnlocked, setGiftsUnlocked] = useState(false);
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [pendingAction, setPendingAction] = useState<
+    | { type: 'export' }
+    | { type: 'print' }
+    | { type: 'car'; carId: string }
+    | { type: 'cadeaux' }
+    | { type: 'admin' }
+    | null
+  >(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authInput, setAuthInput] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  const requestAccess = (
+    action: { type: 'export' } | { type: 'print' } | { type: 'car'; carId: string } | { type: 'cadeaux' } | { type: 'admin' }
+  ) => {
+    if (action.type === 'car' && (carsUnlocked || adminUnlocked)) {
+      setSelectedCar(action.carId);
+      setViewMode('car');
+      return;
+    }
+    if (action.type === 'cadeaux' && (giftsUnlocked || adminUnlocked)) {
+      setSelectedCar(null);
+      setViewMode('cadeaux');
+      return;
+    }
+    if (action.type === 'admin' && adminUnlocked) {
+      setSelectedCar(null);
+      setViewMode('admin');
+      return;
+    }
+    if (action.type === 'export' && adminUnlocked) {
+      exportCSV();
+      return;
+    }
+    if (action.type === 'print' && adminUnlocked) {
+      setTimeout(() => window.print(), 150);
+      return;
+    }
+    setPendingAction(action);
+    setAuthInput('');
+    setAuthError('');
+    setAuthModalOpen(true);
+  };
+
+  const handleAuthSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingAction) return;
+    const code = authInput.trim();
+
+    if (pendingAction.type === 'car') {
+      if (code === CARS_PIN || code === ADMIN_PIN) {
+        setCarsUnlocked(true);
+        if (code === ADMIN_PIN) setAdminUnlocked(true);
+        setSelectedCar(pendingAction.carId);
+        setViewMode('car');
+        setAuthModalOpen(false);
+        setPendingAction(null);
+        return;
+      }
+    } else if (pendingAction.type === 'cadeaux') {
+      if (code === GIFTS_PIN || code === ADMIN_PIN) {
+        setGiftsUnlocked(true);
+        if (code === ADMIN_PIN) setAdminUnlocked(true);
+        setSelectedCar(null);
+        setViewMode('cadeaux');
+        setAuthModalOpen(false);
+        setPendingAction(null);
+        return;
+      }
+    } else {
+      if (code === ADMIN_PIN) {
+        setAdminUnlocked(true);
+        setAuthModalOpen(false);
+        const act = pendingAction;
+        setPendingAction(null);
+        if (act.type === 'admin') {
+          setSelectedCar(null);
+          setViewMode('admin');
+        } else if (act.type === 'export') {
+          exportCSV();
+        } else if (act.type === 'print') {
+          setTimeout(() => window.print(), 150);
+        }
+        return;
+      }
+    }
+    setAuthError('Mot de passe incorrect pour cette rubrique.');
+  };
+
   const handlePinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (pinInput.trim() === ADMIN_PIN) {
@@ -469,7 +562,7 @@ export default function ArbreNoelPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => { setSelectedCar(null); setViewMode(viewMode === 'cadeaux' ? 'car' : 'cadeaux'); }}
+              onClick={() => viewMode === 'cadeaux' ? goHome() : requestAccess({ type: 'cadeaux' })}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition ${
                 viewMode === 'cadeaux'
                   ? 'bg-red-500 text-white ring-2 ring-white'
@@ -480,7 +573,7 @@ export default function ArbreNoelPage() {
               Cadeaux ({globalStats.cadeauxDone}/{globalStats.totalKids})
             </button>
             <button
-              onClick={() => { setSelectedCar(null); setViewMode(viewMode === 'admin' ? 'car' : 'admin'); }}
+              onClick={() => viewMode === 'admin' ? goHome() : requestAccess({ type: 'admin' })}
               className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold flex items-center gap-1.5"
             >
               <ShieldCheck className="w-4 h-4" />
@@ -669,7 +762,7 @@ export default function ArbreNoelPage() {
                 </div>
               </div>
               <button
-                onClick={() => setViewMode('cadeaux')}
+                onClick={() => requestAccess({ type: 'cadeaux' })}
                 className="text-left bg-red-50 hover:bg-red-100 p-4 rounded-xl shadow-sm border border-red-200 transition"
               >
                 <div className="text-xs text-red-700 font-bold flex items-center gap-1">
@@ -699,7 +792,7 @@ export default function ArbreNoelPage() {
                 return (
                   <button
                     key={c.id}
-                    onClick={() => setSelectedCar(c.id)}
+                    onClick={() => requestAccess({ type: 'car', carId: c.id })}
                     className="text-left bg-white rounded-2xl shadow-sm hover:shadow-md border border-slate-200 overflow-hidden transition group"
                   >
                     <div className={`${c.color} text-white px-4 py-3 flex items-center justify-between`}>
@@ -1119,6 +1212,62 @@ export default function ArbreNoelPage() {
                 className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold"
               >
                 Déverrouiller
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* MODAL VERROUILLAGE DCP PAR RUBRIQUE */}
+      {authModalOpen && pendingAction && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4">
+          <form onSubmit={handleAuthSubmit} className="bg-white rounded-2xl max-w-sm w-full p-5 space-y-4 shadow-xl">
+            <div className="flex justify-between items-center border-b pb-2">
+              <h3 className="font-bold text-base text-slate-800">
+                {pendingAction.type === 'car' && '🔒 Accès Cars (DCP)'}
+                {pendingAction.type === 'cadeaux' && '🔒 Accès Cadeaux (DCP)'}
+                {pendingAction.type === 'admin' && '🔒 Accès Coordinateur'}
+                {pendingAction.type === 'export' && '🔒 Export Excel protégé'}
+                {pendingAction.type === 'print' && '🔒 Impression protégée'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => { setAuthModalOpen(false); setPendingAction(null); }}
+                className="text-slate-400 hover:text-slate-700 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              {pendingAction.type === 'car' && 'Saisissez le mot de passe de la rubrique Cars pour consulter les listes.'}
+              {pendingAction.type === 'cadeaux' && 'Saisissez le mot de passe dédié à la distribution des cadeaux.'}
+              {(pendingAction.type === 'admin' || pendingAction.type === 'export' || pendingAction.type === 'print') &&
+                'Saisissez le mot de passe administrateur (coordination).'}
+            </p>
+            <div>
+              <input
+                type="password"
+                autoFocus
+                required
+                value={authInput}
+                onChange={(e) => { setAuthInput(e.target.value); setAuthError(''); }}
+                placeholder="Mot de passe"
+                className="w-full px-3 py-2.5 border-2 border-slate-200 rounded-xl text-center text-lg font-bold tracking-widest focus:outline-none focus:border-emerald-600"
+              />
+              {authError && <p className="text-xs text-red-600 font-semibold mt-1.5">{authError}</p>}
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => { setAuthModalOpen(false); setPendingAction(null); }}
+                className="px-4 py-2 text-xs font-semibold text-slate-600"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold"
+              >
+                Accéder
               </button>
             </div>
           </form>
