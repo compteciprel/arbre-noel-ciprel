@@ -57,11 +57,8 @@ const getTimeNow = () => {
   return now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 };
 
+
 const ADMIN_PIN = 'CIPREL2026';
-const CARS_PIN = 'CARS2026';
-const GIFTS_PIN = 'CADEAUX2026';
-const CARS_PIN = 'CARS2026';
-const GIFTS_PIN = 'CADEAUX2026';
 const CARS_PIN = 'CARS2026';
 const GIFTS_PIN = 'CADEAUX2026';
 
