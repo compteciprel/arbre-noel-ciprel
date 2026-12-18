@@ -104,12 +104,12 @@ export default function ArbreNoelPage() {
   const requestAccess = (
     action: { type: 'export' } | { type: 'print' } | { type: 'car'; carId: string } | { type: 'cadeaux' } | { type: 'admin' }
   ) => {
-    if (action.type === 'car' && (carsUnlocked || adminUnlocked)) {
+    if (action.type === 'car' && carsUnlocked) {
       setSelectedCar(action.carId);
       setViewMode('car');
       return;
     }
-    if (action.type === 'cadeaux' && (giftsUnlocked || adminUnlocked)) {
+    if (action.type === 'cadeaux' && giftsUnlocked) {
       setSelectedCar(null);
       setViewMode('cadeaux');
       return;
@@ -139,9 +139,9 @@ export default function ArbreNoelPage() {
     const code = authInput.trim();
 
     if (pendingAction.type === 'car') {
-      if (code === CARS_PIN || code === ADMIN_PIN) {
+      if (code === CARS_PIN) {
         setCarsUnlocked(true);
-        if (code === ADMIN_PIN) setAdminUnlocked(true);
+        
         setSelectedCar(pendingAction.carId);
         setViewMode('car');
         setAuthModalOpen(false);
@@ -149,9 +149,9 @@ export default function ArbreNoelPage() {
         return;
       }
     } else if (pendingAction.type === 'cadeaux') {
-      if (code === GIFTS_PIN || code === ADMIN_PIN) {
+      if (code === GIFTS_PIN) {
         setGiftsUnlocked(true);
-        if (code === ADMIN_PIN) setAdminUnlocked(true);
+        
         setSelectedCar(null);
         setViewMode('cadeaux');
         setAuthModalOpen(false);
