@@ -111,6 +111,7 @@ export default function ArbreNoelPage() {
 
   // Modal Ajout / Réaffectation Enfant
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [reassignSearch, setReassignSearch] = useState('');
   const [newEnfant, setNewEnfant] = useState({ matricule: '', nom: '', genre: 'F', parent: '', contacts: '', quartier: '' });
 
   const fetchData = async () => {
@@ -288,7 +289,16 @@ export default function ArbreNoelPage() {
 
   const reassignEnfant = async (id: string, targetCar: string) => {
     setEnfants((prev) => prev.map((e) => (e.id === id ? { ...e, car: targetCar } : e)));
-    await supabase.from('noel_enfants').update({ car: targetCar }).eq('id', id);
+    setReassignSearch('');
+    setAddModalOpen(false);
+    const { error } = await supabase
+      .from('noel_enfants')
+      .update({ car: targetCar })
+      .eq('id', id);
+    if (error) {
+      alert('Erreur lors de la réaffectation : ' + error.message);
+      fetchData();
+    }
   };
 
   const handleAddEnfant = async (e: React.FormEvent) => {
@@ -995,13 +1005,45 @@ export default function ArbreNoelPage() {
               <h3 className="font-bold text-base">Ajouter / Réaffecter vers {selectedCar}</h3>
               <button onClick={() => setAddModalOpen(false)} className="text-slate-400 hover:text-slate-700 font-bold">✕</button>
             </div>
-            <div className="max-h-40 overflow-y-auto border rounded-xl divide-y text-xs">
-              {enfants.filter((e) => e.car !== selectedCar).map((e) => (
-                <div key={e.id} className="p-2 flex items-center justify-between gap-2">
-                  <div><div className="font-bold">{e.nom}</div><div className="text-slate-500">Parent: {e.parent} • Actuel: {e.car}</div></div>
-                  <button onClick={() => { reassignEnfant(e.id, selectedCar); setAddModalOpen(false); }} className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-bold shrink-0">Prendre</button>
-                </div>
-              ))}
+            <div className="space-y-2">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={reassignSearch}
+                  onChange={(e) => setReassignSearch(e.target.value)}
+                  placeholder="Rechercher un enfant à réaffecter (nom, parent, matricule, car)..."
+                  className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div className="max-h-48 overflow-y-auto border rounded-xl divide-y text-xs">
+                {enfants
+                  .filter((e) => {
+                    if (e.car === selectedCar) return false;
+                    const q = reassignSearch.toLowerCase().trim();
+                    if (!q) return true;
+                    return (
+                      e.nom.toLowerCase().includes(q) ||
+                      e.parent.toLowerCase().includes(q) ||
+                      e.matricule.toLowerCase().includes(q) ||
+                      e.car.toLowerCase().includes(q)
+                    );
+                  })
+                  .map((e) => (
+                    <div key={e.id} className="p-2 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold">{e.nom}</div>
+                        <div className="text-slate-500">Parent: {e.parent} • Mat. {e.matricule} • Actuel: {e.car}</div>
+                      </div>
+                      <button
+                        onClick={() => reassignEnfant(e.id, selectedCar)}
+                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-bold shrink-0"
+                      >
+                        Prendre
+                      </button>
+                    </div>
+                  ))}
+              </div>
             </div>
             <form onSubmit={handleAddEnfant} className="space-y-3 border-t pt-3">
               <div className="grid grid-cols-2 gap-2">
