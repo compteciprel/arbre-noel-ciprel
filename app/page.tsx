@@ -101,7 +101,7 @@ export default function ArbreNoelPage() {
   const requestAccess = (
     action: { type: 'export' } | { type: 'print' } | { type: 'car'; carId: string } | { type: 'cadeaux' } | { type: 'admin' }
   ) => {
-    if (action.type === 'car' && carsUnlocked) {
+    if (false) {
       setSelectedCar(action.carId);
       setViewMode('car');
       return;
@@ -137,7 +137,7 @@ export default function ArbreNoelPage() {
 
     if (pendingAction.type === 'car') {
       if (code === CARS_PIN) {
-        setCarsUnlocked(true);
+        
         
         setSelectedCar(pendingAction.carId);
         setViewMode('car');
