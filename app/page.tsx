@@ -58,6 +58,8 @@ const getTimeNow = () => {
 };
 
 const ADMIN_PIN = '2026'; // Modifie ce code selon ton choix
+const CARS_PIN = 'CARS2026';
+const GIFTS_PIN = 'CADEAUX2026';
 
 export default function ArbreNoelPage() {
   const [enfants, setEnfants] = useState<Enfant[]>([]);
